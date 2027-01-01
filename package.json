@@ -1,0 +1,18 @@
+{
+  "name": "after-the-fall",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AFTER THE FALL - A 3D third-person zombie survival horror game built with Three.js and WebGL for web browsers.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "vite": "^6.1.0"
+  }
+}

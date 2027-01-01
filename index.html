@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="description" content="AFTER THE FALL — A story-driven 3D third-person zombie survival horror game playable directly in your browser." />
+  <meta name="theme-color" content="#0a0c0e" />
+  <title>AFTER THE FALL — 3D Zombie Survival</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+</head>
+<body>
+  <div id="game-root">
+    <canvas id="game-canvas" aria-label="After the Fall 3D World"></canvas>
+    <div id="damage-vignette"></div>
+    <div id="rain-overlay"></div>
+    <div id="ui-root"></div>
+  </div>
+  <noscript>
+    <div style="color:#eee;background:#0a0c0e;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:sans-serif;text-align:center;padding:24px;">
+      <div>
+        <h1>AFTER THE FALL</h1>
+        <p>Please enable JavaScript in your browser to play this 3D game.</p>
+      </div>
+    </div>
+  </noscript>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
