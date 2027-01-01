@@ -76,6 +76,8 @@ export class Player {
     this.animTime = 0;
     this.isIndoors = true;
 
+    this.mesh.position.copy(this.pos);
+    this.mesh.rotation.y = this.yaw;
     this._syncWeaponMesh();
   }
 
@@ -104,6 +106,8 @@ export class Player {
     this.recoilYaw = 0;
     this.kills = 0;
     this.flashlightOn = true;
+    this.mesh.position.copy(this.pos);
+    this.mesh.rotation.y = this.yaw;
     this._syncWeaponMesh();
   }
 

@@ -205,24 +205,31 @@ export class TextureLibrary {
     const rand = seededRandom(301);
     const c = makeCanvas(256, 256);
     const ctx = c.getContext('2d');
-    ctx.fillStyle = '#73827e';
+    ctx.fillStyle = '#53605d';
     ctx.fillRect(0, 0, 256, 256);
 
     const tile = 64;
     for (let y = 0; y < 256; y += tile) {
       for (let x = 0; x < 256; x += tile) {
         const alt = ((x + y) / tile) % 2 === 0;
-        ctx.fillStyle = alt ? '#6f807c' : '#5f6f6b';
+        const jitter = Math.floor((rand() - 0.5) * 10);
+        ctx.fillStyle = alt
+          ? `rgb(${102 + jitter}, ${118 + jitter}, ${114 + jitter})`
+          : `rgb(${88 + jitter}, ${102 + jitter}, ${99 + jitter})`;
         ctx.fillRect(x + 2, y + 2, tile - 4, tile - 4);
       }
     }
-    addNoise(ctx, 256, 256, rand, 20);
-    // Scuffs and stains
-    for (let i = 0; i < 18; i++) {
-      ctx.fillStyle = i < 4 ? 'rgba(92,28,24,0.26)' : 'rgba(35,38,34,0.28)';
-      ctx.beginPath();
-      ctx.arc(rand() * 256, rand() * 256, 8 + rand() * 28, 0, Math.PI * 2);
-      ctx.fill();
+    addNoise(ctx, 256, 256, rand, 14);
+    // Soft radial grime & subtle wear (no harsh circles!)
+    for (let i = 0; i < 12; i++) {
+      const gx = rand() * 256;
+      const gy = rand() * 256;
+      const r = 24 + rand() * 44;
+      const grad = ctx.createRadialGradient(gx, gy, 2, gx, gy, r);
+      grad.addColorStop(0, i < 2 ? 'rgba(78, 28, 24, 0.22)' : 'rgba(26, 30, 28, 0.16)');
+      grad.addColorStop(1, 'rgba(26, 30, 28, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(gx - r, gy - r, r * 2, r * 2);
     }
     return finalizeTexture(c);
   }
@@ -231,17 +238,31 @@ export class TextureLibrary {
     const rand = seededRandom(302);
     const c = makeCanvas(256, 256);
     const ctx = c.getContext('2d');
-    ctx.fillStyle = '#7e8884';
+    const upperGrad = ctx.createLinearGradient(0, 0, 0, 150);
+    upperGrad.addColorStop(0, '#6e7875');
+    upperGrad.addColorStop(1, '#848e8a');
+    ctx.fillStyle = upperGrad;
     ctx.fillRect(0, 0, 256, 150);
-    ctx.fillStyle = '#3f5a57';
+
+    const lowerGrad = ctx.createLinearGradient(0, 150, 0, 256);
+    lowerGrad.addColorStop(0, '#425e5b');
+    lowerGrad.addColorStop(1, '#2b3e3d');
+    ctx.fillStyle = lowerGrad;
     ctx.fillRect(0, 150, 256, 106);
-    ctx.fillStyle = '#2d3b3a';
-    ctx.fillRect(0, 146, 256, 8);
-    ctx.fillRect(0, 240, 256, 16);
-    addNoise(ctx, 256, 256, rand, 18);
-    for (let i = 0; i < 14; i++) {
-      ctx.fillStyle = 'rgba(26,28,26,0.26)';
-      ctx.fillRect(rand() * 256, rand() * 140, 6 + rand() * 16, 40 + rand() * 80);
+
+    ctx.fillStyle = '#263332';
+    ctx.fillRect(0, 146, 256, 7);
+    ctx.fillRect(0, 242, 256, 14);
+    addNoise(ctx, 256, 256, rand, 12);
+    // Soft vertical aging gradients instead of blocky rectangles
+    for (let i = 0; i < 8; i++) {
+      const x = rand() * 256;
+      const w = 18 + rand() * 34;
+      const grad = ctx.createLinearGradient(0, 0, 0, 130);
+      grad.addColorStop(0, 'rgba(22, 26, 24, 0.22)');
+      grad.addColorStop(1, 'rgba(22, 26, 24, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, 0, w, 90 + rand() * 55);
     }
     return finalizeTexture(c);
   }

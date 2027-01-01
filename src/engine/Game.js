@@ -594,6 +594,8 @@ export class Game {
     const dt = Math.min(0.05, Math.max(0.001, rawDt));
     this.elapsedTime += dt;
 
+    try {
+
     // FPS tracking
     this._fpsFrames++;
     this._fpsAccum += rawDt;
@@ -692,6 +694,14 @@ export class Game {
     this.input.endFrame();
 
     this.renderer.render(this.scene, this.camera);
+    } catch (err) {
+      if (!this._loggedLoopErr) {
+        this._loggedLoopErr = true;
+        console.error('Frame loop error:', err);
+      }
+      this.input.endFrame();
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   _onResize() {

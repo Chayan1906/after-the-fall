@@ -142,20 +142,27 @@ export class AudioManager {
     const now = this.ctx.currentTime;
     this.tension += (tensionLevel - this.tension) * 0.04;
 
-    if (this.rainNode) {
-      this.rainNode.gain.setTargetAtTime(0.02 + rainIntensity * 0.18, now, 0.2);
-    }
-    if (this.windNode) {
-      const gust = Math.sin(elapsedTime * 0.35) * 90 + Math.sin(elapsedTime * 0.13) * 60;
-      this.windNode.filter.frequency.setTargetAtTime(220 + gust, now, 0.25);
-      this.windNode.gain.setTargetAtTime(0.08 + rainIntensity * 0.09, now, 0.25);
-    }
-    if (this.droneFilter) {
-      const pulse = Math.sin(elapsedTime * (0.4 + this.tension * 1.4)) * 45;
-      this.droneFilter.frequency.setTargetAtTime(160 + this.tension * 340 + pulse, now, 0.2);
-    }
-    if (this.droneOscs.length >= 3) {
-      this.droneOscs[2].gain.setTargetAtTime(0.03 + this.tension * 0.12, now, 0.25);
+    try {
+      if (this.rainNode) {
+        this.rainNode.gain.setTargetAtTime(0.02 + rainIntensity * 0.18, now, 0.2);
+      }
+      if (this.windNode) {
+        const gust = Math.sin(elapsedTime * 0.35) * 90 + Math.sin(elapsedTime * 0.13) * 60;
+        this.windNode.filter.frequency.setTargetAtTime(Math.max(40, 220 + gust), now, 0.25);
+        this.windNode.gain.gain.setTargetAtTime(0.08 + rainIntensity * 0.09, now, 0.25);
+      }
+      if (this.droneFilter) {
+        const pulse = Math.sin(elapsedTime * (0.4 + this.tension * 1.4)) * 45;
+        this.droneFilter.frequency.setTargetAtTime(Math.max(40, 160 + this.tension * 340 + pulse), now, 0.2);
+      }
+      if (this.droneOscs.length >= 3) {
+        this.droneOscs[2].gain.gain.setTargetAtTime(0.03 + this.tension * 0.12, now, 0.25);
+      }
+    } catch (err) {
+      if (!this._loggedAudioErr) {
+        this._loggedAudioErr = true;
+        console.error('Audio ambience error:', err);
+      }
     }
   }
 

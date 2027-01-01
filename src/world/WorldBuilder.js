@@ -410,7 +410,7 @@ export class WorldBuilder {
   _buildHospital() {
     const floorMat = new THREE.MeshStandardMaterial({ map: this.texLib.get('hospitalTile', 6, 6), roughness: 0.72 });
     const wallMat = new THREE.MeshStandardMaterial({ map: this.texLib.get('hospitalWall', 2, 1), roughness: 0.85 });
-    const ceilMat = new THREE.MeshStandardMaterial({ color: 0x3b4242, roughness: 0.95 });
+    const ceilMat = new THREE.MeshStandardMaterial({ color: 0x4b5454, roughness: 0.92 });
     const doorMat = new THREE.MeshStandardMaterial({ map: this.texLib.get('rustMetal'), color: 0x5c7370, roughness: 0.55, metalness: 0.45 });
 
     // St. Jude Hospital footprint: x -76..-48, z 46..72
@@ -419,6 +419,10 @@ export class WorldBuilder {
 
     // Roof (slightly translucent-free solid slab high enough for comfortable 3P camera!)
     this._addMesh(new THREE.BoxGeometry(28.5, 0.4, 26.5), ceilMat, -62, 6.2, 59, { castShadow: false });
+    // Glowing overhead fluorescent ceiling tube fixtures
+    const tubeMat = new THREE.MeshBasicMaterial({ color: 0xcff5ef });
+    this._addMesh(new THREE.BoxGeometry(2.6, 0.08, 0.35), tubeMat, -62, 5.95, 65.5, { castShadow: false, receiveShadow: false });
+    this._addMesh(new THREE.BoxGeometry(2.6, 0.08, 0.35), tubeMat, -55, 5.95, 54, { castShadow: false, receiveShadow: false });
 
     // Exterior walls
     this._addWall(-62, 72, 28, 6.2, 0.8, wallMat); // South
@@ -474,9 +478,14 @@ export class WorldBuilder {
     this.group.add(exitSign);
 
     // Flickering fluorescent hospital lights (pooled virtual lights)
-    this._registerLight(-62, 5.2, 66, 0xc2ede6, 14, 22, { flicker: true, phase: 0.4, speed: 9.5 });
-    this._registerLight(-54, 5.2, 54, 0xd4f0e8, 12, 20, { flicker: true, phase: 2.1, speed: 12.0 });
-    this._registerLight(-50, 3.8, 58, 0x45d47b, 9, 15);
+    this._registerLight(-62, 5.2, 66, 0xc2ede6, 18, 26, { flicker: true, phase: 0.4, speed: 9.5 });
+    this._registerLight(-54, 5.2, 54, 0xd4f0e8, 16, 24, { flicker: true, phase: 2.1, speed: 12.0 });
+    this._registerLight(-50, 3.8, 58, 0x45d47b, 11, 18);
+
+    // Bedside table under Mira's note so it never floats in mid-air
+    const standMat = new THREE.MeshStandardMaterial({ map: this.texLib.get('wood'), roughness: 0.85 });
+    this._addMesh(new THREE.BoxGeometry(0.82, 0.74, 0.72), standMat, -65.5, 0.37, 67);
+    this.collision.addCenterBox(-65.5, 0.37, 67, 0.84, 0.76, 0.74, { blocksSight: false });
 
     // Starter items inside hospital
     this._addLoot('hosp_med_cabinet', 'Medical Cabinet', 'medical', -68, 63, [
