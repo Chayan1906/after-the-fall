@@ -17,8 +17,28 @@ export class WorldBuilder {
     this.zombies = [];
     this.flickerLights = [];
     this.beacons = [];
+    this.worldLights = []; // Virtual lights — Game dynamically assigns closest 6 GPU PointLights!
     this.campfire = null;
     this.zoneFloorMeshes = [];
+  }
+
+  _registerLight(x, y, z, color, intensity, distance = 22, opts = {}) {
+    const entry = {
+      x, y, z,
+      color,
+      base: intensity,
+      intensity,
+      distance,
+      flicker: Boolean(opts.flicker),
+      phase: opts.phase ?? Math.random() * 10,
+      speed: opts.speed ?? (6 + Math.random() * 5),
+      beacon: Boolean(opts.beacon),
+      mesh: opts.mesh || null
+    };
+    this.worldLights.push(entry);
+    if (entry.flicker) this.flickerLights.push(entry);
+    if (entry.beacon) this.beacons.push(entry);
+    return entry;
   }
 
   _addMesh(geo, mat, x, y, z, opts = {}) {
@@ -64,19 +84,27 @@ export class WorldBuilder {
     this._addMesh(new THREE.CylinderGeometry(0.08, 0.12, 6.2, 6), poleMat, x, 3.1, z);
     this._addMesh(new THREE.BoxGeometry(1.1, 0.12, 0.18), poleMat, x + 0.45, 6.1, z);
     const bulb = new THREE.Mesh(
-      new THREE.BoxGeometry(0.36, 0.12, 0.22),
+      new THREE.BoxGeometry(0.38, 0.14, 0.24),
       new THREE.MeshBasicMaterial({ color: lightColor })
     );
     bulb.position.set(x + 0.85, 6.0, z);
     this.group.add(bulb);
 
-    const light = new THREE.PointLight(lightColor, intensity, 22, 1.5);
-    light.position.set(x + 0.85, 5.7, z);
-    light.castShadow = false;
-    this.group.add(light);
-    if (flicker) {
-      this.flickerLights.push({ light, base: intensity, phase: Math.random() * 10, speed: 5 + Math.random() * 6 });
-    }
+    // Soft additive ground pool so every lamp glows brightly even with pooled GPU lights
+    const pool = new THREE.Mesh(
+      new THREE.CircleGeometry(5.2, 16),
+      new THREE.MeshBasicMaterial({
+        color: lightColor,
+        transparent: true,
+        opacity: 0.12,
+        depthWrite: false
+      })
+    );
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.set(x + 0.85, 0.06, z);
+    this.group.add(pool);
+
+    this._registerLight(x + 0.85, 5.7, z, lightColor, intensity, 22, { flicker });
   }
 
   _addCar(x, z, rotY = 0, color = 0x5c3632, isBus = false) {
@@ -345,6 +373,7 @@ export class WorldBuilder {
       zombies: this.zombies,
       flickerLights: this.flickerLights,
       beacons: this.beacons,
+      worldLights: this.worldLights,
       campfire: this.campfire
     };
   }
@@ -444,20 +473,10 @@ export class WorldBuilder {
     exitSign.position.set(-48.55, 4.15, 58);
     this.group.add(exitSign);
 
-    // Flickering fluorescent hospital lights
-    const hospLight1 = new THREE.PointLight(0xc2ede6, 11, 22, 1.4);
-    hospLight1.position.set(-62, 5.2, 66);
-    this.group.add(hospLight1);
-    this.flickerLights.push({ light: hospLight1, base: 11, phase: 0.4, speed: 9.5 });
-
-    const hospLight2 = new THREE.PointLight(0xd4f0e8, 9, 20, 1.4);
-    hospLight2.position.set(-54, 5.2, 54);
-    this.group.add(hospLight2);
-    this.flickerLights.push({ light: hospLight2, base: 9, phase: 2.1, speed: 12.0 });
-
-    const exitLight = new THREE.PointLight(0x45d47b, 6, 14, 1.6);
-    exitLight.position.set(-50, 3.8, 58);
-    this.group.add(exitLight);
+    // Flickering fluorescent hospital lights (pooled virtual lights)
+    this._registerLight(-62, 5.2, 66, 0xc2ede6, 14, 22, { flicker: true, phase: 0.4, speed: 9.5 });
+    this._registerLight(-54, 5.2, 54, 0xd4f0e8, 12, 20, { flicker: true, phase: 2.1, speed: 12.0 });
+    this._registerLight(-50, 3.8, 58, 0x45d47b, 9, 15);
 
     // Starter items inside hospital
     this._addLoot('hosp_med_cabinet', 'Medical Cabinet', 'medical', -68, 63, [
@@ -589,15 +608,12 @@ export class WorldBuilder {
 
     // Pulsing red aviation beacon at top
     const beaconMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.42, 8, 8),
+      new THREE.SphereGeometry(0.45, 8, 8),
       new THREE.MeshBasicMaterial({ color: 0xff3b30 })
     );
     beaconMesh.position.set(towerBaseX, 28.4, towerBaseZ);
     this.group.add(beaconMesh);
-    const beaconLight = new THREE.PointLight(0xff4a3a, 14, 28, 1.3);
-    beaconLight.position.set(towerBaseX, 28, towerBaseZ);
-    this.group.add(beaconLight);
-    this.beacons.push({ mesh: beaconMesh, light: beaconLight, phase: 0, base: 14 });
+    this._registerLight(towerBaseX, 28, towerBaseZ, 0xff4a3a, 14, 28, { beacon: true, phase: 0, mesh: beaconMesh });
 
     // Radio Transceiver Shed / Console (Mission 3)
     const consoleMesh = this._addWall(-56, -8, 3.2, 1.5, 1.4, new THREE.MeshStandardMaterial({ color: 0x3b4447, roughness: 0.5, metalness: 0.6 }));
@@ -613,9 +629,7 @@ export class WorldBuilder {
     );
     consoleGlow.position.set(-56, 2.35, -8);
     this.group.add(consoleGlow);
-    const rLight = new THREE.PointLight(0x4be6a6, 8, 14, 1.5);
-    rLight.position.set(-56, 2.8, -6.5);
-    this.group.add(rLight);
+    this._registerLight(-56, 2.8, -6.5, 0x4be6a6, 10, 15);
 
     this.interactables.push(new Interactable({
       id: 'radio_console',
@@ -658,9 +672,7 @@ export class WorldBuilder {
 
     // Guard watchtower
     this._addWall(44, 2, 4.2, 5.2, 4.2, woodMat);
-    const towerLight = new THREE.PointLight(0xffcb78, 12, 26, 1.4);
-    towerLight.position.set(44, 6.2, 4);
-    this.group.add(towerLight);
+    this._registerLight(44, 6.2, 4, 0xffcb78, 13, 26);
 
     // Campfire barrel in courtyard center (58, 18)
     const barrel = this._addMesh(
@@ -674,10 +686,7 @@ export class WorldBuilder {
     );
     flame.position.set(58, 1.25, 18);
     this.group.add(flame);
-    const fireLight = new THREE.PointLight(0xff8e36, 18, 28, 1.3);
-    fireLight.position.set(58, 2.2, 18);
-    this.group.add(fireLight);
-    this.flickerLights.push({ light: fireLight, base: 18, phase: 1.0, speed: 11 });
+    const fireLight = this._registerLight(58, 2.2, 18, 0xff8e36, 20, 28, { flicker: true, phase: 1.0, speed: 11 });
     this.campfire = { flame, light: fireLight };
     this.collision.addCenterBox(58, 0.6, 18, 1.2, 1.2, 1.2);
 
@@ -784,10 +793,10 @@ export class WorldBuilder {
 
     // Flickering amber tunnel bulkhead lights
     for (let z = -30; z >= -56; z -= 13) {
-      const l = new THREE.PointLight(0xff9b4a, 9, 16, 1.5);
-      l.position.set(-36, 4.4, z);
-      this.group.add(l);
-      this.flickerLights.push({ light: l, base: 9, phase: z * 0.2, speed: 6 + Math.random() * 5 });
+      this._registerLight(-36, 4.4, z, 0xff9b4a, 11, 18, { flicker: true, phase: z * 0.2, speed: 6 + Math.random() * 5 });
+      const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.28), new THREE.MeshBasicMaterial({ color: 0xffa654 }));
+      bulb.position.set(-36, 4.88, z);
+      this.group.add(bulb);
     }
 
     // Tunnel loot & blood trail
@@ -830,19 +839,14 @@ export class WorldBuilder {
       this._addMesh(new THREE.CylinderGeometry(1.15, 1.25, 0.55, 14), baseMat, px, 0.28, pz);
       if (i !== 2) {
         this._addMesh(new THREE.CylinderGeometry(1.0, 1.0, 3.6, 14), podMat, px, 2.35, pz);
-        const podLight = new THREE.PointLight(i === 1 ? 0xff4a6a : 0x3ec2d6, 5, 10, 1.6);
-        podLight.position.set(px, 2.4, pz);
-        this.group.add(podLight);
+        this._registerLight(px, 2.4, pz, i === 1 ? 0xff4a6a : 0x3ec2d6, 7, 12);
       }
       this._addMesh(new THREE.CylinderGeometry(1.15, 1.15, 0.45, 14), baseMat, px, 4.35, pz);
       this.collision.addCenterBox(px, 2.0, pz, 2.3, 4.0, 2.3);
     });
 
     // Red emergency strobing light
-    const alarmLight = new THREE.PointLight(0xff2a2a, 10, 26, 1.4);
-    alarmLight.position.set(-51, 5.2, -78);
-    this.group.add(alarmLight);
-    this.beacons.push({ mesh: null, light: alarmLight, phase: 1.5, base: 10 });
+    this._registerLight(-51, 5.2, -78, 0xff2a2a, 12, 26, { beacon: true, phase: 1.5 });
 
     // Main Research Terminal (Mission 5)
     const termMesh = this._addWall(-68, -78, 2.4, 1.8, 3.6, new THREE.MeshStandardMaterial({ color: 0x2a323b, roughness: 0.45, metalness: 0.7 }));
@@ -956,9 +960,7 @@ export class WorldBuilder {
     // Dramatic floodlights
     this._addStreetlamp(42, -56, 0xffe4b8, 16, false);
     this._addStreetlamp(64, -56, 0xffd0c0, 15, true);
-    const vaultGlow = new THREE.PointLight(0x5de0c8, 14, 22, 1.4);
-    vaultGlow.position.set(78, 3.8, -80);
-    this.group.add(vaultGlow);
+    this._registerLight(78, 3.8, -80, 0x5de0c8, 15, 22);
 
     // Final supply drop before boss
     this._addLoot('s9_cache', 'Black-Ops Drop Crate', 'military', 40, -74, [

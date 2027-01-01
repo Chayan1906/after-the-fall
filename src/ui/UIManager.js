@@ -145,7 +145,9 @@ export class UIManager {
       <!-- CINEMATIC BANNER & CUTSCENE -->
       <div id="cutscene-bars" class="cutscene-bars hidden">
         <div class="cine-bar top"></div>
-        <div class="cine-bar bottom"></div>
+        <div class="cine-bar bottom">
+          <button id="btn-skip-cutscene" class="skip-cine-btn" type="button">SKIP CUTSCENE [SPACE]</button>
+        </div>
       </div>
       <div id="banner-box" class="banner-box hidden">
         <div id="banner-kicker" class="banner-kicker"></div>
@@ -476,6 +478,12 @@ export class UIManager {
       this.game.applySettings(newSettings);
       this.closeSettings();
       this.notify('Settings saved.');
+    });
+
+    // Skip cutscene button
+    q('#btn-skip-cutscene').addEventListener('click', () => {
+      click();
+      this.game.skipCutscene();
     });
 
     // Credits

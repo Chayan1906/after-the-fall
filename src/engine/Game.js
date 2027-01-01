@@ -47,6 +47,8 @@ export class Game {
     this.zombies = [];
     this.flickerLights = [];
     this.beacons = [];
+    this.worldLights = [];
+    this.lightPool = [];
     this.campfire = null;
 
     this._initRendererAndScene();
@@ -105,6 +107,15 @@ export class Game {
     this.fillLight = new THREE.DirectionalLight(0x5d7a8c, 0.45);
     this.fillLight.position.set(-48, 22, -30);
     this.scene.add(this.fillLight);
+
+    // Pooled GPU PointLights (max 6 active nearest lights for fast shaders on all GPUs/mobiles!)
+    this.lightPool = [];
+    for (let i = 0; i < 6; i++) {
+      const pl = new THREE.PointLight(0xffffff, 0, 22, 1.4);
+      pl.castShadow = false;
+      this.scene.add(pl);
+      this.lightPool.push(pl);
+    }
   }
 
   async init() {
@@ -142,6 +153,7 @@ export class Game {
     this.zombies = res.zombies;
     this.flickerLights = res.flickerLights;
     this.beacons = res.beacons;
+    this.worldLights = res.worldLights || [];
     this.campfire = res.campfire;
   }
 
@@ -179,6 +191,7 @@ export class Game {
     this.missions.reset();
     this._wireCombat();
 
+    document.activeElement?.blur?.();
     this.state = 'playing';
     this.ui.showHUD();
     this.input.setGameplayActive(true);
@@ -328,6 +341,15 @@ export class Game {
     }
   }
 
+  skipCutscene() {
+    if (!this.activeCutscene) return;
+    this.activeCutscene = null;
+    this.ui.setCutsceneMode(false);
+    const cb = this.cutsceneCb;
+    this.cutsceneCb = null;
+    if (cb) cb();
+  }
+
   getCurrentZoneName() {
     const px = this.player.pos.x;
     const pz = this.player.pos.z;
@@ -363,15 +385,37 @@ export class Game {
       this.player.pos.z + 32
     );
 
-    // Subtle pulsing lights & beacons
+    // Update virtual light intensities & assign closest 6 lights to GPU pool
+    for (const wl of this.worldLights) {
+      wl.intensity = wl.base;
+    }
     for (const fl of this.flickerLights) {
       const wave = Math.sin(this.elapsedTime * fl.speed + fl.phase) * 0.2 + Math.sin(this.elapsedTime * fl.speed * 2.3 + fl.phase) * 0.14;
-      fl.light.intensity = Math.max(1.5, fl.base * (0.88 + wave));
+      fl.intensity = Math.max(1.5, fl.base * (0.88 + wave));
     }
     for (const b of this.beacons) {
       const pulse = Math.max(0, Math.sin(this.elapsedTime * 3.2 + b.phase));
-      b.light.intensity = b.base * (0.25 + pulse * 0.95);
+      b.intensity = b.base * (0.25 + pulse * 0.95);
       if (b.mesh) b.mesh.visible = pulse > 0.22;
+    }
+    if (this.worldLights.length > 0 && this.lightPool.length > 0) {
+      const fx = this.state === 'menu' ? this.camera.position.x : this.player.pos.x;
+      const fz = this.state === 'menu' ? this.camera.position.z : this.player.pos.z;
+      const sorted = this.worldLights
+        .map((wl) => ({ wl, d: (wl.x - fx) ** 2 + (wl.z - fz) ** 2 }))
+        .sort((a, b) => a.d - b.d);
+      for (let i = 0; i < this.lightPool.length; i++) {
+        const pl = this.lightPool[i];
+        const entry = sorted[i]?.wl;
+        if (entry && sorted[i].d < 3600) {
+          pl.position.set(entry.x, entry.y, entry.z);
+          pl.color.setHex(entry.color);
+          pl.intensity = entry.intensity;
+          pl.distance = entry.distance;
+        } else {
+          pl.intensity = 0;
+        }
+      }
     }
     if (this.campfire && this.campfire.flame) {
       const s = 0.85 + Math.sin(this.elapsedTime * 14) * 0.16;
@@ -552,8 +596,10 @@ export class Game {
 
     const dayFactor = this._updateLighting(dt);
 
-    // Handle global toggle keys
-    if (this.state === 'playing' && this.input.consumeJustPressed('Escape')) {
+    // Skip cutscene with Space or Escape
+    if (this.activeCutscene && (this.input.consumeJustPressed('Space') || this.input.consumeJustPressed('Escape'))) {
+      this.skipCutscene();
+    } else if (this.state === 'playing' && this.input.consumeJustPressed('Escape')) {
       this.pauseGame();
     } else if (this.state === 'paused' && this.input.consumeJustPressed('Escape')) {
       this.resumeGame();

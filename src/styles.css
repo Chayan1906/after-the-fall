@@ -463,7 +463,19 @@ button:active:not(:disabled) { transform: scale(0.98); }
 .cutscene-bars { position: fixed; inset: 0; pointer-events: none; z-index: 15; }
 .cine-bar { position: absolute; left: 0; right: 0; height: 11vh; background: #000; }
 .cine-bar.top { top: 0; }
-.cine-bar.bottom { bottom: 0; }
+.cine-bar.bottom { bottom: 0; display: flex; align-items: center; justify-content: flex-end; padding: 0 28px; }
+.skip-cine-btn {
+  pointer-events: auto;
+  background: rgba(255,255,255,0.1);
+  border: 1px solid rgba(255,255,255,0.3);
+  color: #eee;
+  padding: 7px 14px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+}
+.skip-cine-btn:hover { background: rgba(200, 75, 49, 0.7); border-color: #fff; }
 
 .banner-box {
   position: fixed;
