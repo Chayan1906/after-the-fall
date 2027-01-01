@@ -12,7 +12,8 @@ export class InputManager {
     this.isDraggingLook = false;
     this.lastPointerX = 0;
     this.lastPointerY = 0;
-    this.isTouchDevice = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+    // True mobile/tablet detection (never falsely flag Windows touch-screen laptops!)
+    this.isTouchDevice = this._detectMobileTouch();
     this.gameplayActive = false;
 
     // Mobile virtual inputs
@@ -42,9 +43,35 @@ export class InputManager {
     window.addEventListener('blur', this._onBlur);
   }
 
+  _detectMobileTouch() {
+    try {
+      const coarseOnly = window.matchMedia?.('(pointer: coarse) and (hover: none)')?.matches;
+      const smallScreen = Math.min(window.screen?.width || 1920, window.screen?.height || 1080) <= 900;
+      const mobileUA = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+      return Boolean(mobileUA || (coarseOnly && smallScreen));
+    } catch {
+      return false;
+    }
+  }
+
+  _normalizeKeyCode(e) {
+    if (e.code && e.code !== 'Unidentified') return e.code;
+    const k = (e.key || '').toLowerCase();
+    const map = {
+      w: 'KeyW', a: 'KeyA', s: 'KeyS', d: 'KeyD',
+      e: 'KeyE', f: 'KeyF', r: 'KeyR',
+      '1': 'Digit1', '2': 'Digit2', '3': 'Digit3', '4': 'Digit4', '5': 'Digit5',
+      ' ': 'Space', shift: 'ShiftLeft', tab: 'Tab', escape: 'Escape',
+      arrowup: 'ArrowUp', arrowdown: 'ArrowDown', arrowleft: 'ArrowLeft', arrowright: 'ArrowRight'
+    };
+    return map[k] || e.key || '';
+  }
+
   setGameplayActive(active) {
     this.gameplayActive = active;
-    if (!active) {
+    if (active) {
+      window.focus?.();
+    } else {
       this.mouseDown = false;
       this.mouseRightDown = false;
       this.isDraggingLook = false;
@@ -93,9 +120,10 @@ export class InputManager {
   }
 
   _onKeyDown(e) {
-    const code = e.code;
+    const code = this._normalizeKeyCode(e);
+    if (!code) return;
     if (['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) {
-      if (this.gameplayActive || code === 'Tab') {
+      if (this.gameplayActive || code === 'Tab' || code === 'Space') {
         e.preventDefault();
       }
     }
@@ -106,7 +134,8 @@ export class InputManager {
   }
 
   _onKeyUp(e) {
-    this.keys.delete(e.code);
+    const code = this._normalizeKeyCode(e);
+    if (code) this.keys.delete(code);
   }
 
   _onMouseDown(e) {

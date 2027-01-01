@@ -83,6 +83,11 @@ export class UIManager {
             <span id="clock-label">22:15</span>
             <span id="fps-label" class="hidden">60 FPS</span>
           </div>
+          <div class="hud-quick-actions">
+            <button id="hud-btn-light" class="hud-act-btn" type="button" title="Toggle Flashlight (F)">LIGHT [F]</button>
+            <button id="hud-btn-bag" class="hud-act-btn" type="button" title="Inventory (Tab)">BAG [TAB]</button>
+            <button id="hud-btn-pause" class="hud-act-btn" type="button" title="Pause (Esc)">PAUSE</button>
+          </div>
         </div>
 
         <!-- Crosshair -->
@@ -98,7 +103,7 @@ export class UIManager {
         </div>
 
         <!-- Prompt & Toast -->
-        <div id="interact-prompt" class="interact-prompt hidden"></div>
+        <button id="interact-prompt" class="interact-prompt hidden" type="button"></button>
         <div id="toast-box" class="toast-box hidden"></div>
 
         <!-- Bottom Left Survival Bars -->
@@ -462,6 +467,7 @@ export class UIManager {
 
     // Settings
     q('#btn-close-settings').addEventListener('click', () => { click(); this.closeSettings(); });
+    // Settings & Pause checkboxes/buttons clean
     q('#btn-save-settings').addEventListener('click', () => {
       click();
       const newSettings = {
@@ -478,6 +484,33 @@ export class UIManager {
       this.game.applySettings(newSettings);
       this.closeSettings();
       this.notify('Settings saved.');
+    });
+
+    // Clickable HUD quick actions & interact prompt
+    q('#hud-btn-light').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      this.game.player.toggleFlashlight();
+    });
+    q('#hud-btn-bag').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      click();
+      this.game.openInventory();
+    });
+    q('#hud-btn-pause').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      click();
+      this.game.pauseGame();
+    });
+    q('#interact-prompt').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      this.game.triggerNearestInteract();
+    });
+    // Event delegation for clickable weapon hotbar buttons
+    this.els.weaponHotbar.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-weapon]');
+      if (!btn || btn.disabled) return;
+      btn.blur();
+      this.game.player.equipWeapon(btn.dataset.weapon);
     });
 
     // Skip cutscene button
@@ -572,12 +605,18 @@ export class UIManager {
     lookZone.addEventListener('touchend', () => { lookId = null; });
 
     const fireBtn = this.root.querySelector('#touch-btn-fire');
-    fireBtn.addEventListener('touchstart', (e) => {
+    const startFire = (e) => {
       e.preventDefault();
       input.touchFire = true;
       input.triggerVirtualKey('Mouse0');
-    }, { passive: false });
-    fireBtn.addEventListener('touchend', () => { input.touchFire = false; });
+    };
+    const endFire = () => { input.touchFire = false; };
+    fireBtn.addEventListener('touchstart', startFire, { passive: false });
+    fireBtn.addEventListener('touchend', endFire);
+    fireBtn.addEventListener('touchcancel', endFire);
+    fireBtn.addEventListener('mousedown', startFire);
+    fireBtn.addEventListener('mouseup', endFire);
+    fireBtn.addEventListener('mouseleave', endFire);
 
     this.root.querySelector('#touch-btn-interact').addEventListener('click', () => input.triggerVirtualKey('KeyE'));
     this.root.querySelector('#touch-btn-reload').addEventListener('click', () => input.triggerVirtualKey('KeyR'));
@@ -999,12 +1038,12 @@ export class UIManager {
       this.els.ammoRes.textContent = 'MELEE';
     }
 
-    // Hotbar pills (skip DOM write when unchanged)
+    // Hotbar buttons (real clickable weapon switches, skip DOM write when unchanged)
     const hotbarHtml = WEAPON_ORDER.map((wid) => {
       const wd = WEAPONS[wid];
       const own = p.unlockedWeapons.has(wid);
       const act = p.equippedWeapon === wid;
-      return `<span class="hb-pill ${act ? 'active' : ''} ${own ? '' : 'locked'}">${wd.slot} ${wd.shortName}</span>`;
+      return `<button type="button" data-weapon="${wid}" ${own ? '' : 'disabled'} class="hb-pill ${act ? 'active' : ''} ${own ? '' : 'locked'}">${wd.slot} ${wd.shortName}</button>`;
     }).join('');
     if (this._lastHotbarHtml !== hotbarHtml) {
       this._lastHotbarHtml = hotbarHtml;

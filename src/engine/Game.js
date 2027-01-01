@@ -238,6 +238,7 @@ export class Game {
       }
     }
 
+    document.activeElement?.blur?.();
     this.state = 'playing';
     this.activeCutscene = null;
     this.ui.showHUD();
@@ -255,10 +256,18 @@ export class Game {
 
   resumeGame() {
     if (this.state !== 'paused' && this.state !== 'inventory') return;
+    document.activeElement?.blur?.();
     this.state = 'playing';
     this.ui.showHUD();
     this.input.setGameplayActive(true);
     this.input.requestPointerLock();
+  }
+
+  triggerNearestInteract() {
+    if (this.state !== 'playing' || this.activeCutscene) return;
+    if (this.nearestInteractable) {
+      this._executeInteract(this.nearestInteractable);
+    }
   }
 
   openInventory() {
@@ -596,8 +605,8 @@ export class Game {
 
     const dayFactor = this._updateLighting(dt);
 
-    // Skip cutscene with Space or Escape
-    if (this.activeCutscene && (this.input.consumeJustPressed('Space') || this.input.consumeJustPressed('Escape'))) {
+    // Skip cutscene with Space, Escape, or mouse click; close open modals cleanly with Escape
+    if (this.activeCutscene && (this.input.consumeJustPressed('Space') || this.input.consumeJustPressed('Escape') || this.input.consumeJustPressed('Mouse0'))) {
       this.skipCutscene();
     } else if (this.state === 'playing' && this.input.consumeJustPressed('Escape')) {
       this.pauseGame();
@@ -605,6 +614,10 @@ export class Game {
       this.resumeGame();
     } else if (this.state === 'note' && this.input.consumeJustPressed('Escape')) {
       this.ui.closeNote();
+    } else if (this.ui.activeOverlay === 'settings' && this.input.consumeJustPressed('Escape')) {
+      this.ui.closeSettings();
+    } else if (this.ui.activeOverlay === 'credits' && this.input.consumeJustPressed('Escape')) {
+      this.ui.showMainMenu();
     } else if (this.state === 'playing' && this.input.consumeJustPressed('Tab')) {
       this.openInventory();
     } else if (this.state === 'inventory' && (this.input.consumeJustPressed('Tab') || this.input.consumeJustPressed('Escape'))) {
