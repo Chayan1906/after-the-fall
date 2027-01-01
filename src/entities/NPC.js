@@ -68,9 +68,13 @@ export class NPC {
       const hand = this.skelAnim.getRightHandBone();
       const wKey = this.weaponId === 'shotgun' ? 'w_shotgun' : 'w_rifle';
       if (hand && assetManager.hasModel(wKey)) {
-        const wm = assetManager.cloneProp(wKey, 0.72);
+        hand.updateWorldMatrix(true, false);
+        const ws = new THREE.Vector3();
+        hand.getWorldScale(ws);
+        const inv = ws.y > 0.0001 ? 1 / ws.y : 0.01;
+        const wm = assetManager.cloneProp(wKey, 0.72 * inv);
         if (wm) {
-          wm.position.set(0.02, 0.14, 0.05);
+          wm.position.set(0.02 * inv, 0.08 * inv, 0.04 * inv);
           wm.rotation.set(-Math.PI * 0.45, Math.PI, 0);
           hand.add(wm);
         }

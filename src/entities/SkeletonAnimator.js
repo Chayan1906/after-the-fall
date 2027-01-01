@@ -41,13 +41,16 @@ export class SkeletonAnimator {
     const walk = Math.sin(time * freq) * amp;
     const kneeL = Math.max(0, -Math.cos(time * freq)) * amp * 0.85;
     const kneeR = Math.max(0, Math.cos(time * freq)) * amp * 0.85;
-    const bob = speed > 0.2 ? Math.abs(Math.cos(time * freq)) * (isRunner ? 0.065 : 0.035) : Math.sin(time * 1.8) * 0.012;
+    // Scale walk bob relative to Hips rest Y (Quaternius armatures use scale 100, so raw 0.065 = 6.5m jump!)
+    const bobRatio = speed > 0.2 ? Math.abs(Math.cos(time * freq)) * (isRunner ? 0.045 : 0.025) : Math.sin(time * 1.8) * 0.006;
+    const bob = this.hipsRestY * bobRatio;
 
     if (this.bones.Hips) {
       this.bones.Hips.position.y = this.hipsRestY + bob;
     }
 
     if (state === 'scream') {
+      if (this.bones.Hips) this.bones.Hips.position.y = this.hipsRestY;
       setBoneOffset(this.bones, this.rest, 'Chest', -0.35, 0, Math.sin(time * 24) * 0.08);
       setBoneOffset(this.bones, this.rest, 'Head', -0.55, 0, Math.sin(time * 28) * 0.09);
       setBoneOffset(this.bones, this.rest, 'UpperArm.L', -1.8, 0, -0.55);

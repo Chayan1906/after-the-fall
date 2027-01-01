@@ -143,22 +143,26 @@ export class Player {
       }
     }
 
-    // Attach real 3D weapons to Mixamo RightHand bone
+    // Attach real 3D weapons to Mixamo RightHand bone (using inverse bone world scale for exact meter sizing!)
     this.rightHandBone = assetManager.findBone(cloned.root, ['righthand', 'hand.r']);
     if (this.rightHandBone) {
+      this.rightHandBone.updateWorldMatrix(true, false);
+      const ws = new THREE.Vector3();
+      this.rightHandBone.getWorldScale(ws);
+      const inv = ws.y > 0.0001 ? 1 / ws.y : 100;
       const weapMap = {
-        bat: ['w_axe', 68],
-        knife: ['w_knife', 30],
-        pistol: ['w_pistol', 24],
-        shotgun: ['w_shotgun', 74],
-        rifle: ['w_rifle', 80]
+        bat: ['w_axe', 0.68],
+        knife: ['w_knife', 0.30],
+        pistol: ['w_pistol', 0.24],
+        shotgun: ['w_shotgun', 0.74],
+        rifle: ['w_rifle', 0.80]
       };
-      for (const [wid, [assetKey, cmScale]] of Object.entries(weapMap)) {
-        const wm = assetManager.cloneProp(assetKey, cmScale);
+      for (const [wid, [assetKey, meters]] of Object.entries(weapMap)) {
+        const wm = assetManager.cloneProp(assetKey, meters * inv);
         if (!wm) continue;
         wm.visible = false;
         wm.rotation.set(-Math.PI * 0.45, Math.PI, 0);
-        wm.position.set(2, 10, 4);
+        wm.position.set(0.02 * inv, 0.1 * inv, 0.04 * inv);
         this.rightHandBone.add(wm);
         this.gltfWeaponMeshes[wid] = wm;
       }
