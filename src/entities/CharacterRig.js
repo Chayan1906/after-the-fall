@@ -110,14 +110,19 @@ export function buildCharacterRig(options = {}) {
   const bodyPivot = new THREE.Group();
   root.add(bodyPivot);
 
-  // Pelvis / Hips
-  const hips = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.16, 0.24), pantsMat);
+  // Pelvis / Hips (organic tapered capsule feel)
+  const hips = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.16, 0.2, 10), pantsMat);
+  hips.scale.set(1.15, 1, 0.72);
   hips.position.y = 0.88;
   hips.castShadow = true;
   bodyPivot.add(hips);
 
-  // Torso
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.56, 0.28), clothMat);
+  // Torso (broad shoulders, slimmer waist — far more realistic human/zombie silhouette!)
+  const torso = new THREE.Mesh(
+    new THREE.CylinderGeometry(isZombie ? 0.21 : 0.24, isZombie ? 0.16 : 0.19, 0.56, 10),
+    clothMat
+  );
+  torso.scale.set(1.08, 1, 0.68);
   torso.position.y = 1.2;
   torso.castShadow = true;
   torso.receiveShadow = true;
@@ -157,28 +162,66 @@ export function buildCharacterRig(options = {}) {
     bodyPivot.add(patch);
   }
 
-  // Survival backpack for player/NPCs
+  // Tactical survival backpack matching concept references (twin pouches, webbing, bedroll, side gear)
   if (backpack) {
-    const pack = new THREE.Mesh(
-      new THREE.BoxGeometry(0.36, 0.44, 0.2),
-      new THREE.MeshStandardMaterial({ color: 0x4b4436, roughness: 0.9 })
-    );
-    pack.position.set(0, 1.23, -0.22);
+    const packMat = new THREE.MeshStandardMaterial({ color: 0x6f6a54, roughness: 0.9 });
+    const strapMat = new THREE.MeshStandardMaterial({ color: 0x3b3528, roughness: 0.92 });
+    const pouchMat = new THREE.MeshStandardMaterial({ color: 0x5c5846, roughness: 0.9 });
+
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.52, 0.22), packMat);
+    pack.position.set(0, 1.21, -0.22);
     pack.castShadow = true;
     bodyPivot.add(pack);
+
+    // Twin vertical exterior pockets
+    const pL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.34, 0.08), pouchMat);
+    pL.position.set(-0.095, 1.18, -0.34);
+    const pR = pL.clone();
+    pR.position.x = 0.095;
+    bodyPivot.add(pL, pR);
+
+    // Horizontal MOLLE webbing straps
+    for (const sy of [1.05, 1.18, 1.31]) {
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.032, 0.29), strapMat);
+      strap.position.set(0, sy, -0.24);
+      bodyPivot.add(strap);
+    }
+
+    // Shoulder harness straps wrapping front of jacket
+    for (const sx of [-0.14, 0.14]) {
+      const hs = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.42, 0.04), strapMat);
+      hs.position.set(sx, 1.29, 0.145);
+      bodyPivot.add(hs);
+    }
+
+    // Rolled sleeping mat / bedroll on top
     const bedroll = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.065, 0.065, 0.34, 8),
+      new THREE.CylinderGeometry(0.072, 0.072, 0.42, 10),
       new THREE.MeshStandardMaterial({ color: 0x3b4d3f, roughness: 0.92 })
     );
     bedroll.rotation.z = Math.PI / 2;
-    bedroll.position.set(0, 1.47, -0.22);
+    bedroll.position.set(0, 1.5, -0.22);
     bodyPivot.add(bedroll);
+
+    // Clipped utility carabiner + subtle lantern indicator
+    const clip = new THREE.Mesh(
+      new THREE.TorusGeometry(0.032, 0.008, 6, 12),
+      new THREE.MeshStandardMaterial({ color: 0xc2c8ce, metalness: 0.85, roughness: 0.25 })
+    );
+    clip.position.set(0.14, 1.13, -0.39);
+    bodyPivot.add(clip);
+
     const lantern = new THREE.Mesh(
-      new THREE.BoxGeometry(0.08, 0.08, 0.06),
+      new THREE.BoxGeometry(0.06, 0.08, 0.04),
       new THREE.MeshBasicMaterial({ color: 0xffd27a })
     );
-    lantern.position.set(0.11, 1.38, -0.32);
+    lantern.position.set(0.14, 1.07, -0.39);
     bodyPivot.add(lantern);
+
+    // Side-slung rolled glove/gear pouch & axe/bat holster shaft
+    const sideGear = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.18, 0.11), strapMat);
+    sideGear.position.set(-0.22, 1.08, -0.24);
+    bodyPivot.add(sideGear);
   }
 
   // Head pivot
@@ -186,28 +229,27 @@ export function buildCharacterRig(options = {}) {
   headPivot.position.set(0, 1.5, 0);
   bodyPivot.add(headPivot);
 
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, 0.1, 8), skinMat);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.085, 0.12, 8), skinMat);
   neck.position.y = 0.03;
   headPivot.add(neck);
 
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.3, 0.27), skinMat);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 12, 10), skinMat);
+  head.scale.set(0.92, 1.08, 0.96);
   head.position.y = 0.2;
   head.castShadow = true;
   headPivot.add(head);
 
   // Hair / helmet
   if (!isZombie || !isBoss) {
-    const hair = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.12, 0.29), hairMat);
-    hair.position.set(0, 0.33, -0.01);
+    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
+    hair.scale.set(0.95, 1.0, 1.02);
+    hair.position.set(0, 0.225, -0.01);
     headPivot.add(hair);
-    const hairBack = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.2, 0.08), hairMat);
-    hairBack.position.set(0, 0.22, -0.12);
-    headPivot.add(hairBack);
   }
   if (hasPonytail) {
-    const pony = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.26, 0.1), hairMat);
-    pony.position.set(0, 0.15, -0.18);
-    pony.rotation.x = 0.25;
+    const pony = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.025, 0.26, 8), hairMat);
+    pony.position.set(0, 0.14, -0.17);
+    pony.rotation.x = 0.35;
     headPivot.add(pony);
   }
   if (isBoss) {
@@ -220,31 +262,39 @@ export function buildCharacterRig(options = {}) {
     headPivot.add(horns, horns2);
   }
 
-  // Eyes (facing +Z in rig local space)
-  const leftEye = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.038, 0.03), eyeMat);
-  leftEye.position.set(-0.065, 0.215, 0.135);
+  // Hollow dark eye sockets for zombies (like ref3!)
+  if (isZombie) {
+    const socketMat = new THREE.MeshBasicMaterial({ color: 0x0b0c0d });
+    const sL = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), socketMat);
+    sL.position.set(-0.055, 0.215, 0.118);
+    const sR = sL.clone();
+    sR.position.x = 0.055;
+    headPivot.add(sL, sR);
+  }
+  const leftEye = new THREE.Mesh(new THREE.SphereGeometry(isZombie ? 0.016 : 0.02, 6, 6), eyeMat);
+  leftEye.position.set(-0.055, 0.215, 0.135);
   const rightEye = leftEye.clone();
-  rightEye.position.x = 0.065;
+  rightEye.position.x = 0.055;
   headPivot.add(leftEye, rightEye);
 
-  // Arms
+  // Tapered organic arms
   const leftArmPivot = new THREE.Group();
-  leftArmPivot.position.set(-0.31, 1.44, 0);
+  leftArmPivot.position.set(-0.29, 1.44, 0);
   bodyPivot.add(leftArmPivot);
-  const lUpper = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.34, 0.15), clothMat);
+  const lUpper = new THREE.Mesh(new THREE.CylinderGeometry(isZombie ? 0.058 : 0.068, isZombie ? 0.048 : 0.058, 0.34, 8), clothMat);
   lUpper.position.y = -0.16;
   lUpper.castShadow = true;
-  const lFore = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.3, 0.13), skinMat);
+  const lFore = new THREE.Mesh(new THREE.CylinderGeometry(isZombie ? 0.046 : 0.054, isZombie ? 0.038 : 0.044, 0.32, 8), skinMat);
   lFore.position.set(0, -0.44, 0.02);
   leftArmPivot.add(lUpper, lFore);
 
   const rightArmPivot = new THREE.Group();
-  rightArmPivot.position.set(0.31, 1.44, 0);
+  rightArmPivot.position.set(0.29, 1.44, 0);
   bodyPivot.add(rightArmPivot);
-  const rUpper = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.34, 0.15), clothMat);
+  const rUpper = new THREE.Mesh(new THREE.CylinderGeometry(isZombie ? 0.058 : 0.068, isZombie ? 0.048 : 0.058, 0.34, 8), clothMat);
   rUpper.position.y = -0.16;
   rUpper.castShadow = true;
-  const rFore = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.3, 0.13), skinMat);
+  const rFore = new THREE.Mesh(new THREE.CylinderGeometry(isZombie ? 0.046 : 0.054, isZombie ? 0.038 : 0.044, 0.32, 8), skinMat);
   rFore.position.set(0, -0.44, 0.02);
   rightArmPivot.add(rUpper, rFore);
 
@@ -263,29 +313,29 @@ export function buildCharacterRig(options = {}) {
     }
   }
 
-  // Legs
+  // Tapered organic legs + rugged boots
   const leftLegPivot = new THREE.Group();
   leftLegPivot.position.set(-0.12, 0.84, 0);
   bodyPivot.add(leftLegPivot);
-  const lThigh = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.42, 0.18), pantsMat);
+  const lThigh = new THREE.Mesh(new THREE.CylinderGeometry(isZombie ? 0.072 : 0.088, isZombie ? 0.058 : 0.072, 0.42, 8), pantsMat);
   lThigh.position.y = -0.2;
   lThigh.castShadow = true;
-  const lShin = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.36, 0.16), pantsMat);
+  const lShin = new THREE.Mesh(new THREE.CylinderGeometry(isZombie ? 0.056 : 0.068, isZombie ? 0.048 : 0.056, 0.36, 8), pantsMat);
   lShin.position.y = -0.54;
-  const lBoot = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.12, 0.27), bootMat);
-  lBoot.position.set(0, -0.78, 0.045);
+  const lBoot = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.11, 0.25), bootMat);
+  lBoot.position.set(0, -0.78, 0.04);
   leftLegPivot.add(lThigh, lShin, lBoot);
 
   const rightLegPivot = new THREE.Group();
   rightLegPivot.position.set(0.12, 0.84, 0);
   bodyPivot.add(rightLegPivot);
-  const rThigh = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.42, 0.18), pantsMat);
+  const rThigh = new THREE.Mesh(new THREE.CylinderGeometry(isZombie ? 0.072 : 0.088, isZombie ? 0.058 : 0.072, 0.42, 8), pantsMat);
   rThigh.position.y = -0.2;
   rThigh.castShadow = true;
-  const rShin = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.36, 0.16), pantsMat);
+  const rShin = new THREE.Mesh(new THREE.CylinderGeometry(isZombie ? 0.056 : 0.068, isZombie ? 0.048 : 0.056, 0.36, 8), pantsMat);
   rShin.position.y = -0.54;
-  const rBoot = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.12, 0.27), bootMat);
-  rBoot.position.set(0, -0.78, 0.045);
+  const rBoot = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.11, 0.25), bootMat);
+  rBoot.position.set(0, -0.78, 0.04);
   rightLegPivot.add(rThigh, rShin, rBoot);
 
   return {

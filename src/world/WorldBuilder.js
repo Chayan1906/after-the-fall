@@ -170,19 +170,107 @@ export class WorldBuilder {
     }
   }
 
-  _addTree(x, z, scale = 1.0) {
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3b2f24, roughness: 0.95 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x2f4228, roughness: 0.92 });
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18 * scale, 0.28 * scale, 3.2 * scale, 6), trunkMat);
-    trunk.position.set(x, 1.6 * scale, z);
-    trunk.castShadow = true;
-    const crown1 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.65 * scale, 0), leafMat);
-    crown1.position.set(x, 3.8 * scale, z);
-    crown1.castShadow = true;
-    const crown2 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.25 * scale, 0), leafMat);
-    crown2.position.set(x + 0.65 * scale, 4.4 * scale, z - 0.35 * scale);
-    this.group.add(trunk, crown1, crown2);
-    this.collision.addCenterBox(x, 1.2, z, 0.6 * scale, 2.4, 0.6 * scale, { blocksSight: false, blocksBullets: true });
+  _addTree(x, z, scale = 1.0, isPine = null) {
+    const usePine = isPine !== null ? isPine : (Math.abs(Math.sin(x * 1.7 + z * 0.9)) > 0.42);
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3b2f24, roughness: 0.96 });
+    if (usePine) {
+      // Tall layered conifer pine matching ref3 & ref4
+      const h = 7.6 * scale;
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14 * scale, 0.28 * scale, h, 7), trunkMat);
+      trunk.position.set(x, h * 0.5, z);
+      trunk.castShadow = true;
+      this.group.add(trunk);
+      const needleMat = new THREE.MeshStandardMaterial({ color: 0x263b2a, roughness: 0.92 });
+      const needleLight = new THREE.MeshStandardMaterial({ color: 0x334d34, roughness: 0.92 });
+      [
+        [2.6, 3.6, 3.2, needleMat],
+        [2.1, 3.2, 5.1, needleLight],
+        [1.55, 2.8, 6.8, needleMat],
+        [0.95, 2.2, 8.2, needleLight]
+      ].forEach(([r, ch, cy]) => {
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(r * scale, ch * scale, 7), cy > 6 ? needleLight : needleMat);
+        cone.position.set(x, cy * scale, z);
+        cone.castShadow = true;
+        this.group.add(cone);
+      });
+    } else {
+      const leafMat = new THREE.MeshStandardMaterial({ color: 0x2f4929, roughness: 0.92 });
+      const leafHi = new THREE.MeshStandardMaterial({ color: 0x446334, roughness: 0.92 });
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2 * scale, 0.34 * scale, 4.2 * scale, 7), trunkMat);
+      trunk.position.set(x, 2.1 * scale, z);
+      trunk.castShadow = true;
+      const c1 = new THREE.Mesh(new THREE.DodecahedronGeometry(2.0 * scale, 0), leafMat);
+      c1.position.set(x, 4.8 * scale, z);
+      c1.castShadow = true;
+      const c2 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.5 * scale, 0), leafHi);
+      c2.position.set(x + 0.8 * scale, 5.4 * scale, z - 0.45 * scale);
+      const c3 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.35 * scale, 0), leafMat);
+      c3.position.set(x - 0.75 * scale, 4.4 * scale, z + 0.55 * scale);
+      this.group.add(trunk, c1, c2, c3);
+    }
+    this.collision.addCenterBox(x, 1.4, z, 0.62 * scale, 2.8, 0.62 * scale, { blocksSight: false, blocksBullets: true });
+  }
+
+  _addShrubCluster(x, z, scale = 1.0) {
+    const m1 = new THREE.MeshStandardMaterial({ color: 0x354d2b, roughness: 0.95 });
+    const m2 = new THREE.MeshStandardMaterial({ color: 0x4c6835, roughness: 0.95 });
+    for (let i = 0; i < 3; i++) {
+      const ang = i * 2.1 + x * 0.3;
+      const r = (0.5 + (i % 2) * 0.28) * scale;
+      const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), i === 1 ? m2 : m1);
+      bush.scale.set(1.2, 0.65, 1.15);
+      bush.position.set(x + Math.cos(ang) * 0.48 * scale, r * 0.38, z + Math.sin(ang) * 0.48 * scale);
+      this.group.add(bush);
+    }
+  }
+
+  _addIvyDrape(x, y, z, w, h, rotY = 0) {
+    const mat = new THREE.MeshStandardMaterial({
+      map: this.texLib.get('ivy', Math.max(1, Math.round(w / 5)), 1),
+      transparent: true,
+      alphaTest: 0.15,
+      side: THREE.DoubleSide,
+      roughness: 0.92
+    });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+    m.position.set(x, y, z);
+    m.rotation.y = rotY;
+    this.group.add(m);
+  }
+
+  _addSurvivorTent(x, z, rotY = 0, glowWarm = true) {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY;
+    const canvasMat = new THREE.MeshStandardMaterial({
+      color: glowWarm ? 0x62706b : 0x3d4d44,
+      emissive: glowWarm ? 0x4a3114 : 0x000000,
+      emissiveIntensity: glowWarm ? 0.45 : 0,
+      roughness: 0.9
+    });
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x26292d, roughness: 0.7, metalness: 0.5 });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(5.6, 2.3, 4.2), canvasMat);
+    body.position.y = 1.15;
+    body.castShadow = true;
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(4.0, 1.5, 4), canvasMat);
+    roof.rotation.y = Math.PI / 4;
+    roof.scale.set(1.06, 1, 0.8);
+    roof.position.y = 3.0;
+    const door = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.4, 1.9),
+      new THREE.MeshBasicMaterial({ color: glowWarm ? 0xffcc70 : 0x161a1c, transparent: true, opacity: 0.85 })
+    );
+    door.position.set(0, 0.95, 2.12);
+    const poleL = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.4, 6), frameMat);
+    poleL.position.set(-2.75, 1.2, 2.05);
+    const poleR = poleL.clone();
+    poleR.position.x = 2.75;
+    g.add(body, roof, door, poleL, poleR);
+    this.group.add(g);
+    this.collision.addCenterBox(x, 1.2, z, Math.abs(Math.cos(rotY)) * 5.6 + Math.abs(Math.sin(rotY)) * 4.2, 2.4, Math.abs(Math.sin(rotY)) * 5.6 + Math.abs(Math.cos(rotY)) * 4.2);
+    if (glowWarm) {
+      this._registerLight(x + Math.sin(rotY) * 2.8, 1.8, z + Math.cos(rotY) * 2.8, 0xffb854, 16, 22);
+    }
   }
 
   _addLoot(id, label, kind, x, z, lootItems) {
@@ -408,21 +496,31 @@ export class WorldBuilder {
   }
 
   _buildHospital() {
-    const floorMat = new THREE.MeshStandardMaterial({ map: this.texLib.get('hospitalTile', 6, 6), roughness: 0.72 });
-    const wallMat = new THREE.MeshStandardMaterial({ map: this.texLib.get('hospitalWall', 2, 1), roughness: 0.85 });
-    const ceilMat = new THREE.MeshStandardMaterial({ color: 0x4b5454, roughness: 0.92 });
-    const doorMat = new THREE.MeshStandardMaterial({ map: this.texLib.get('rustMetal'), color: 0x5c7370, roughness: 0.55, metalness: 0.45 });
+    // Damp glossy linoleum tiles + broken acoustic drop ceiling matching ref2.jpg!
+    const floorMat = new THREE.MeshStandardMaterial({ map: this.texLib.get('hospitalTile', 6, 6), roughness: 0.34, metalness: 0.14 });
+    const wallMat = new THREE.MeshStandardMaterial({ map: this.texLib.get('hospitalWall', 2, 1), roughness: 0.8 });
+    const ceilMat = new THREE.MeshStandardMaterial({ map: this.texLib.get('hospitalCeiling', 5, 5), roughness: 0.92 });
+    const doorMat = new THREE.MeshStandardMaterial({ map: this.texLib.get('doorHospital'), roughness: 0.52, metalness: 0.25 });
 
     // St. Jude Hospital footprint: x -76..-48, z 46..72
     this._addFloor(-62, 59, 28, 26, floorMat, 0.04);
     this.collision.addIndoorZone(-76, 46, -48, 72, 'St. Jude Hospital');
 
-    // Roof (slightly translucent-free solid slab high enough for comfortable 3P camera!)
+    // Dropped acoustic grid ceiling with broken dark tile patches
     this._addMesh(new THREE.BoxGeometry(28.5, 0.4, 26.5), ceilMat, -62, 6.2, 59, { castShadow: false });
     // Glowing overhead fluorescent ceiling tube fixtures
-    const tubeMat = new THREE.MeshBasicMaterial({ color: 0xcff5ef });
+    const tubeMat = new THREE.MeshBasicMaterial({ color: 0xd9f7f2 });
     this._addMesh(new THREE.BoxGeometry(2.6, 0.08, 0.35), tubeMat, -62, 5.95, 65.5, { castShadow: false, receiveShadow: false });
     this._addMesh(new THREE.BoxGeometry(2.6, 0.08, 0.35), tubeMat, -55, 5.95, 54, { castShadow: false, receiveShadow: false });
+    // Dangling broken cables from ceiling (ref2 atmosphere!)
+    const cableMat = new THREE.MeshStandardMaterial({ color: 0x16181a, roughness: 0.9 });
+    [[-64.2, 5.0, 62.5, 2.0], [-52.4, 5.1, 57.5, 1.8], [-58.5, 5.2, 65.0, 1.5]].forEach(([cx, cy, cz, len]) => {
+      this._addMesh(new THREE.CylinderGeometry(0.025, 0.02, len, 5), cableMat, cx, cy, cz, { castShadow: false });
+    });
+    // Exposed corridor wall pipes
+    const pipeMat = new THREE.MeshStandardMaterial({ color: 0x454c4e, roughness: 0.55, metalness: 0.65 });
+    this._addMesh(new THREE.CylinderGeometry(0.08, 0.08, 26, 8), pipeMat, -62, 4.9, 71.4, { rz: Math.PI / 2, castShadow: false });
+    this._addMesh(new THREE.CylinderGeometry(0.08, 0.08, 26, 8), pipeMat, -62, 4.9, 46.6, { rz: Math.PI / 2, castShadow: false });
 
     // Exterior walls
     this._addWall(-62, 72, 28, 6.2, 0.8, wallMat); // South
@@ -440,9 +538,9 @@ export class WorldBuilder {
     // Open doorway between x = -63.5 and -60.5
 
     // Hospital beds / gurneys
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0x8e9996, roughness: 0.45, metalness: 0.5 });
-    const sheetMat = new THREE.MeshStandardMaterial({ color: 0xb0bab5, roughness: 0.92 });
-    const bloodSheet = new THREE.MeshStandardMaterial({ color: 0x7a4b48, roughness: 0.95 });
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x8e9996, roughness: 0.4, metalness: 0.55 });
+    const sheetMat = new THREE.MeshStandardMaterial({ color: 0xaab5b0, roughness: 0.92 });
+    const bloodSheet = new THREE.MeshStandardMaterial({ color: 0x6f3936, roughness: 0.95 });
     const bedCoords = [
       [-70, 68, 0], [-54, 68, 0], [-70, 52, Math.PI * 0.12]
     ];
@@ -455,10 +553,67 @@ export class WorldBuilder {
       frame.castShadow = true;
       const mattress = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.2, 2.08), idx === 2 ? bloodSheet : sheetMat);
       mattress.position.y = 0.78;
-      bed.add(frame, mattress);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.48, 0.08), frameMat);
+      rail.position.set(0, 0.85, -1.08);
+      bed.add(frame, mattress, rail);
       this.group.add(bed);
       this.collision.addCenterBox(bx, 0.5, bz, 1.2, 1.0, 2.2, { blocksSight: false });
     });
+
+    // Environmental Storytelling Props (matching ref2.jpg!)
+    // Abandoned wheelchair near exit doors
+    const wc = new THREE.Group();
+    wc.position.set(-51.6, 0, 55.2);
+    wc.rotation.y = -0.85;
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.08, 0.52), new THREE.MeshStandardMaterial({ color: 0x3b3532, roughness: 0.9 }));
+    seat.position.y = 0.54;
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.58, 0.08), new THREE.MeshStandardMaterial({ color: 0x453d38, roughness: 0.9 }));
+    back.position.set(0, 0.86, -0.24);
+    const wheelGeo = new THREE.TorusGeometry(0.32, 0.032, 6, 16);
+    const wL = new THREE.Mesh(wheelGeo, frameMat); wL.rotation.y = Math.PI / 2; wL.position.set(-0.32, 0.34, 0);
+    const wR = wL.clone(); wR.position.x = 0.32;
+    wc.add(seat, back, wL, wR);
+    this.group.add(wc);
+
+    // Stainless rolling medical cart near Ward 3B doorway
+    const cart = new THREE.Group();
+    cart.position.set(-59.2, 0, 62.2);
+    cart.rotation.y = 0.3;
+    const tray1 = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.05, 0.5), frameMat); tray1.position.y = 0.92;
+    const tray2 = tray1.clone(); tray2.position.y = 0.38;
+    for (const lx of [-0.36, 0.36]) for (const lz of [-0.2, 0.2]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.95, 6), frameMat);
+      leg.position.set(lx, 0.47, lz);
+      cart.add(leg);
+    }
+    cart.add(tray1, tray2);
+    this.group.add(cart);
+
+    // Tipped vending/water cooler cabinet in hallway
+    const tipped = this._addMesh(new THREE.BoxGeometry(0.68, 1.5, 0.72), new THREE.MeshStandardMaterial({ color: 0x62706f, roughness: 0.65 }), -66.5, 0.36, 56.8, { rz: Math.PI / 2 - 0.08, ry: 0.22 });
+    tipped.castShadow = true;
+
+    // Scattered loose papers & debris across Ward 3B & lobby
+    const paperMat = new THREE.MeshBasicMaterial({ color: 0xc8c2b2 });
+    [[-64, 64.5, 0.4], [-61.2, 62.8, -0.5], [-58, 57, 1.1], [-53.5, 59.5, 0.2], [-63, 55.2, 2.0]].forEach(([px, pz, r]) => {
+      const sheet = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.42), paperMat);
+      sheet.rotation.x = -Math.PI / 2;
+      sheet.rotation.z = r;
+      sheet.position.set(px, 0.05, pz);
+      this.group.add(sheet);
+    });
+
+    // Small teddy bear keepsake relic near Ward 3B wall (emotional storytelling from ref2!)
+    const bearMat = new THREE.MeshStandardMaterial({ color: 0x7c5b3e, roughness: 0.95 });
+    const bear = new THREE.Group();
+    bear.position.set(-67.2, 0, 61.1);
+    bear.rotation.y = 0.6;
+    const bBody = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), bearMat); bBody.position.y = 0.22;
+    const bHead = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), bearMat); bHead.position.y = 0.44;
+    const earL = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 6), bearMat); earL.position.set(-0.1, 0.56, 0);
+    const earR = earL.clone(); earR.position.x = 0.1;
+    bear.add(bBody, bHead, earL, earR);
+    this.group.add(bear);
 
     // Reception desk
     this._addWall(-56, 51.5, 5.2, 1.15, 1.1, new THREE.MeshStandardMaterial({ map: this.texLib.get('wood'), roughness: 0.8 }), {
@@ -468,19 +623,20 @@ export class WorldBuilder {
     // Blood stains & hospital signage glow
     this._addBloodDecal(-64, 57, 2.4);
     this._addBloodDecal(-51, 59, 1.9);
+    this._addBloodDecal(-66.8, 60.8, 1.5);
 
-    // EXIT green sign above east door
+    // Iconic warm red-orange glowing "EXIT" sign above frosted double doors (ref2.jpg!)
     const exitSign = new THREE.Mesh(
-      new THREE.BoxGeometry(0.18, 0.42, 1.4),
-      new THREE.MeshBasicMaterial({ color: 0x45d47b })
+      new THREE.BoxGeometry(0.16, 0.48, 1.45),
+      new THREE.MeshBasicMaterial({ map: this.texLib.get('exitSign') })
     );
-    exitSign.position.set(-48.55, 4.15, 58);
+    exitSign.position.set(-48.55, 4.18, 58);
     this.group.add(exitSign);
 
-    // Flickering fluorescent hospital lights (pooled virtual lights)
-    this._registerLight(-62, 5.2, 66, 0xc2ede6, 18, 26, { flicker: true, phase: 0.4, speed: 9.5 });
-    this._registerLight(-54, 5.2, 54, 0xd4f0e8, 16, 24, { flicker: true, phase: 2.1, speed: 12.0 });
-    this._registerLight(-50, 3.8, 58, 0x45d47b, 11, 18);
+    // Flickering fluorescent hospital lights + warm orange EXIT contrast (pooled virtual lights)
+    this._registerLight(-62, 5.2, 66, 0xc8e4f0, 20, 28, { flicker: true, phase: 0.4, speed: 9.5 });
+    this._registerLight(-54, 5.2, 54, 0xbfd8e6, 18, 26, { flicker: true, phase: 2.1, speed: 12.0 });
+    this._registerLight(-50, 3.8, 58, 0xff784f, 14, 18);
 
     // Bedside table under Mira's note so it never floats in mid-air
     const standMat = new THREE.MeshStandardMaterial({ map: this.texLib.get('wood'), roughness: 0.85 });
@@ -526,17 +682,20 @@ export class WorldBuilder {
     buildings.forEach(([x, z, w, h, d, mat]) => {
       this._addWall(x, z, w, h, d, mat);
       this._addMesh(new THREE.BoxGeometry(w + 0.6, 0.5, d + 0.6), roofMat, x, h + 0.25, z, { castShadow: false });
+      // Lush hanging ivy vine curtains draped down building facades (ref1.jpg!)
+      this._addIvyDrape(x + (x < 0 ? w * 0.5 + 0.14 : -w * 0.5 - 0.14), h * 0.58, z, Math.min(d * 0.9, 14), h * 0.72, Math.PI / 2);
+      this._addIvyDrape(x, h * 0.62, z + (z > 20 ? -d * 0.5 - 0.14 : d * 0.5 + 0.14), Math.min(w * 0.85, 13), h * 0.68, 0);
     });
 
-    // Abandoned cars & wrecked city bus along avenues
-    this._addCar(-3.2, 46, 0.14, 0x5c3632, false);
-    this._addCar(3.5, 34, -0.22, 0x2c3e4f, false);
+    // Abandoned cars & wrecked city bus along avenues (vintage faded red & cream like ref1.jpg!)
+    this._addCar(-3.2, 46, 0.14, 0x8f2e28, false);
+    this._addCar(3.5, 34, -0.22, 0x8f8872, false);
     this._addCar(0.8, 8, 0.36, 0x755f2e, true); // Iconic wrecked yellow/brown bus!
     this._addCar(-18, 22, 1.48, 0x454a42, false);
-    this._addCar(24, 17, 1.68, 0x3b3532, false);
-    this._addCar(-34, 55, 0.55, 0x2e454a, false);
-    this._addCar(-44, 38, -0.1, 0x6b2f2f, false);
-    this._addCar(4.2, -14, 0.1, 0x3d4347, false);
+    this._addCar(24, 17, 1.68, 0x7c312b, false);
+    this._addCar(-34, 55, 0.55, 0x3b4d4a, false);
+    this._addCar(-44, 38, -0.1, 0x8f2d27, false);
+    this._addCar(4.2, -14, 0.1, 0x5c605c, false);
 
     // Streetlamps (some flickering ominously)
     this._addStreetlamp(-10.5, 58, 0xffb86c, 9, true);
@@ -547,13 +706,22 @@ export class WorldBuilder {
     this._addStreetlamp(-34, 20, 0xffc67d, 9, false);
     this._addStreetlamp(28, 20, 0xffc67d, 9, true);
 
-    // Overgrown trees & urban decay
+    // Overgrown pine + broadleaf trees reclaiming the streets (ref1 & ref4!)
     const treeSpots = [
       [-12, 66], [13, 62], [-12, 29], [13, 29], [-35, 36], [-32, 8],
       [35, 48], [46, 52], [-46, 78], [-82, 20], [-82, -2], [12, -2],
-      [34, -18], [52, -32], [18, 86], [-15, 86], [-56, 86], [70, 84]
+      [34, -18], [52, -32], [18, 86], [-15, 86], [-56, 86], [70, 84],
+      // Forest framing around Mercy Haven camp & approach (ref3!)
+      [35, 4], [34, 34], [90, 14], [90, 26], [88, -6], [52, 46], [66, 46], [42, -12], [62, -12]
     ];
-    treeSpots.forEach(([tx, tz]) => this._addTree(tx, tz, 0.85 + rand() * 0.5));
+    treeSpots.forEach(([tx, tz]) => this._addTree(tx, tz, 0.9 + rand() * 0.55));
+
+    // Overgrown shrubs & weeds hugging curbs, cars, and avenue edges
+    [
+      [-9, 44], [9, 36], [-7.5, 29], [8.5, 16], [-11, 52], [11, 50],
+      [-5.5, 48], [6.2, 32], [-13, 14], [12, 4], [-34, 48], [-39, 28],
+      [36, 26], [36, 12], [-12, 60], [12, 58], [-4, 14], [10, -8]
+    ].forEach(([bx, bz]) => this._addShrubCluster(bx, bz, 0.8 + rand() * 0.7));
 
     // City loot containers
     this._addLoot('city_crate_1', 'Abandoned Supply Crate', 'supply', -14, 48, [
@@ -728,9 +896,11 @@ export class WorldBuilder {
       glowMesh: benchGlow
     }));
 
-    // Shelter crates & tent roof
-    this._addMesh(new THREE.BoxGeometry(10, 0.25, 8), new THREE.MeshStandardMaterial({ color: 0x3b4d3e, roughness: 0.9 }), 72, 3.4, 24);
-    this._addLoot('shelter_med', 'Mercy Medical Chest', 'medical', 74, 25, [
+    // Glowing survivor camp tents spilling golden lantern light into cool mist (ref3.jpg!)
+    this._addSurvivorTent(74, 28, -Math.PI * 0.72, true);
+    this._addSurvivorTent(56, 30, Math.PI, true);
+    this._addSurvivorTent(74, 7, -Math.PI * 0.4, false);
+    this._addLoot('shelter_med', 'Mercy Medical Chest', 'medical', 74, 21, [
       { id: 'medkit', qty: 1 },
       { id: 'bandage', qty: 2 },
       { id: 'stim_shot', qty: 1 }

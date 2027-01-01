@@ -84,6 +84,12 @@ export class TextureLibrary {
       case 'windowFacade': return this._windowFacade();
       case 'blood': return this._blood();
       case 'tunnelWall': return this._tunnelWall();
+      case 'hospitalCeiling': return this._hospitalCeiling();
+      case 'exitSign': return this._exitSign();
+      case 'backpack': return this._backpack();
+      case 'zombieCloth': return this._zombieCloth();
+      case 'ivy': return this._ivy();
+      case 'doorHospital': return this._doorHospital();
       default: return this._concrete();
     }
   }
@@ -205,29 +211,47 @@ export class TextureLibrary {
     const rand = seededRandom(301);
     const c = makeCanvas(256, 256);
     const ctx = c.getContext('2d');
-    ctx.fillStyle = '#53605d';
+    ctx.fillStyle = '#333b3e';
     ctx.fillRect(0, 0, 256, 256);
 
     const tile = 64;
     for (let y = 0; y < 256; y += tile) {
       for (let x = 0; x < 256; x += tile) {
         const alt = ((x + y) / tile) % 2 === 0;
-        const jitter = Math.floor((rand() - 0.5) * 10);
+        const j = Math.floor((rand() - 0.5) * 14);
         ctx.fillStyle = alt
-          ? `rgb(${102 + jitter}, ${118 + jitter}, ${114 + jitter})`
-          : `rgb(${88 + jitter}, ${102 + jitter}, ${99 + jitter})`;
+          ? `rgb(${78 + j}, ${92 + j}, ${95 + j})`
+          : `rgb(${68 + j}, ${80 + j}, ${84 + j})`;
         ctx.fillRect(x + 2, y + 2, tile - 4, tile - 4);
+        // Subtle bevel highlight
+        ctx.fillStyle = 'rgba(180,205,210,0.06)';
+        ctx.fillRect(x + 2, y + 2, tile - 4, 2);
       }
     }
     addNoise(ctx, 256, 256, rand, 14);
-    // Soft radial grime & subtle wear (no harsh circles!)
-    for (let i = 0; i < 12; i++) {
+    // Hairline tile cracks
+    ctx.strokeStyle = 'rgba(18,22,24,0.65)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 8; i++) {
+      let cx = rand() * 256;
+      let cy = rand() * 256;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      for (let s = 0; s < 4; s++) {
+        cx += (rand() - 0.5) * 32;
+        cy += (rand() - 0.5) * 32;
+        ctx.lineTo(cx, cy);
+      }
+      ctx.stroke();
+    }
+    // Soft damp/grime sheen patches
+    for (let i = 0; i < 10; i++) {
       const gx = rand() * 256;
       const gy = rand() * 256;
-      const r = 24 + rand() * 44;
+      const r = 28 + rand() * 48;
       const grad = ctx.createRadialGradient(gx, gy, 2, gx, gy, r);
-      grad.addColorStop(0, i < 2 ? 'rgba(78, 28, 24, 0.22)' : 'rgba(26, 30, 28, 0.16)');
-      grad.addColorStop(1, 'rgba(26, 30, 28, 0)');
+      grad.addColorStop(0, i === 0 ? 'rgba(84, 24, 22, 0.28)' : 'rgba(20, 26, 28, 0.22)');
+      grad.addColorStop(1, 'rgba(20, 26, 28, 0)');
       ctx.fillStyle = grad;
       ctx.fillRect(gx - r, gy - r, r * 2, r * 2);
     }
@@ -239,30 +263,179 @@ export class TextureLibrary {
     const c = makeCanvas(256, 256);
     const ctx = c.getContext('2d');
     const upperGrad = ctx.createLinearGradient(0, 0, 0, 150);
-    upperGrad.addColorStop(0, '#6e7875');
-    upperGrad.addColorStop(1, '#848e8a');
+    upperGrad.addColorStop(0, '#5a666a');
+    upperGrad.addColorStop(0.55, '#728082');
+    upperGrad.addColorStop(1, '#637173');
     ctx.fillStyle = upperGrad;
     ctx.fillRect(0, 0, 256, 150);
 
     const lowerGrad = ctx.createLinearGradient(0, 150, 0, 256);
-    lowerGrad.addColorStop(0, '#425e5b');
-    lowerGrad.addColorStop(1, '#2b3e3d');
+    lowerGrad.addColorStop(0, '#465859');
+    lowerGrad.addColorStop(1, '#263335');
     ctx.fillStyle = lowerGrad;
     ctx.fillRect(0, 150, 256, 106);
 
-    ctx.fillStyle = '#263332';
-    ctx.fillRect(0, 146, 256, 7);
+    // Moldings & grime band
+    ctx.fillStyle = '#242e30';
+    ctx.fillRect(0, 145, 256, 7);
     ctx.fillRect(0, 242, 256, 14);
-    addNoise(ctx, 256, 256, rand, 12);
-    // Soft vertical aging gradients instead of blocky rectangles
+    ctx.fillStyle = 'rgba(180,200,200,0.08)';
+    ctx.fillRect(0, 143, 256, 2);
+    addNoise(ctx, 256, 256, rand, 13);
+
+    // Peeling plaster patches & soft water dampening
     for (let i = 0; i < 8; i++) {
-      const x = rand() * 256;
-      const w = 18 + rand() * 34;
-      const grad = ctx.createLinearGradient(0, 0, 0, 130);
-      grad.addColorStop(0, 'rgba(22, 26, 24, 0.22)');
-      grad.addColorStop(1, 'rgba(22, 26, 24, 0)');
+      const gx = rand() * 256;
+      const w = 22 + rand() * 44;
+      const grad = ctx.createLinearGradient(0, 0, 0, 120);
+      grad.addColorStop(0, 'rgba(18, 22, 24, 0.28)');
+      grad.addColorStop(1, 'rgba(18, 22, 24, 0)');
       ctx.fillStyle = grad;
-      ctx.fillRect(x, 0, w, 90 + rand() * 55);
+      ctx.fillRect(gx, 0, w, 90 + rand() * 60);
+    }
+    return finalizeTexture(c);
+  }
+
+  _hospitalCeiling() {
+    const rand = seededRandom(309);
+    const c = makeCanvas(256, 256);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#262b2d';
+    ctx.fillRect(0, 0, 256, 256);
+    const step = 64;
+    for (let y = 0; y < 256; y += step) {
+      for (let x = 0; x < 256; x += step) {
+        const missing = rand() < 0.14;
+        if (missing) {
+          ctx.fillStyle = '#0c0f11';
+          ctx.fillRect(x + 3, y + 3, step - 6, step - 6);
+        } else {
+          const j = Math.floor((rand() - 0.5) * 14);
+          ctx.fillStyle = `rgb(${92 + j}, ${100 + j}, ${102 + j})`;
+          ctx.fillRect(x + 3, y + 3, step - 6, step - 6);
+        }
+      }
+    }
+    addNoise(ctx, 256, 256, rand, 12);
+    return finalizeTexture(c);
+  }
+
+  _exitSign() {
+    const c = makeCanvas(256, 96);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#2a120f';
+    ctx.fillRect(0, 0, 256, 96);
+    ctx.strokeStyle = '#ff6a45';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(4, 4, 248, 88);
+    ctx.shadowColor = '#ff5a36';
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = '#ffebe0';
+    ctx.font = 'bold 58px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('EXIT', 128, 50);
+    return finalizeTexture(c);
+  }
+
+  _doorHospital() {
+    const rand = seededRandom(311);
+    const c = makeCanvas(256, 256);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#536264';
+    ctx.fillRect(0, 0, 256, 256);
+    addNoise(ctx, 256, 256, rand, 14);
+    // Double door seam & metal kick plates
+    ctx.fillStyle = '#1e2426';
+    ctx.fillRect(124, 0, 8, 256);
+    ctx.fillStyle = '#3b4446';
+    ctx.fillRect(0, 200, 122, 56);
+    ctx.fillRect(134, 200, 122, 56);
+    // Frosted windows
+    const gL = ctx.createLinearGradient(0, 42, 0, 120);
+    gL.addColorStop(0, '#9fbec4');
+    gL.addColorStop(1, '#5d757a');
+    ctx.fillStyle = gL;
+    ctx.fillRect(36, 46, 56, 68);
+    ctx.fillRect(164, 46, 56, 68);
+    ctx.strokeStyle = '#262e30';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(36, 46, 56, 68);
+    ctx.strokeRect(164, 46, 56, 68);
+    // Blood smudge lower left
+    const bg = ctx.createRadialGradient(54, 210, 4, 54, 210, 44);
+    bg.addColorStop(0, 'rgba(110, 20, 18, 0.72)');
+    bg.addColorStop(1, 'rgba(110, 20, 18, 0)');
+    ctx.fillStyle = bg;
+    ctx.fillRect(8, 162, 92, 92);
+    return finalizeTexture(c);
+  }
+
+  _backpack() {
+    const rand = seededRandom(320);
+    const c = makeCanvas(256, 256);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#6c6852'; // Rugged olive-tan canvas like Rooted/ref4
+    ctx.fillRect(0, 0, 256, 256);
+    addNoise(ctx, 256, 256, rand, 18);
+    // Twin vertical seam shading
+    ctx.fillStyle = 'rgba(28,28,20,0.45)';
+    ctx.fillRect(122, 0, 12, 256);
+    // MOLLE webbing horizontal straps
+    ctx.fillStyle = '#8b8366';
+    for (let y = 38; y < 225; y += 36) {
+      ctx.fillRect(16, y, 224, 12);
+      ctx.fillStyle = 'rgba(30,28,18,0.4)';
+      for (let x = 24; x < 236; x += 28) {
+        ctx.fillRect(x, y, 4, 12);
+      }
+      ctx.fillStyle = '#8b8366';
+    }
+    return finalizeTexture(c);
+  }
+
+  _zombieCloth() {
+    const rand = seededRandom(330);
+    const c = makeCanvas(128, 128);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#4c544f';
+    ctx.fillRect(0, 0, 128, 128);
+    addNoise(ctx, 128, 128, rand, 24);
+    for (let i = 0; i < 6; i++) {
+      const gx = rand() * 128;
+      const gy = rand() * 128;
+      const grad = ctx.createRadialGradient(gx, gy, 2, gx, gy, 28);
+      grad.addColorStop(0, i < 2 ? 'rgba(72, 18, 18, 0.55)' : 'rgba(22, 24, 20, 0.45)');
+      grad.addColorStop(1, 'rgba(22, 24, 20, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(gx - 28, gy - 28, 56, 56);
+    }
+    return finalizeTexture(c);
+  }
+
+  _ivy() {
+    const rand = seededRandom(340);
+    const c = makeCanvas(256, 256);
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, 256, 256);
+    // Hanging vines
+    for (let v = 0; v < 14; v++) {
+      let vx = 12 + v * 17 + (rand() - 0.5) * 10;
+      const len = 110 + rand() * 140;
+      ctx.strokeStyle = 'rgba(38, 56, 28, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(vx, 0);
+      for (let y = 16; y < len; y += 16) {
+        vx += (rand() - 0.5) * 8;
+        ctx.lineTo(vx, y);
+        const leafR = 6 + rand() * 7;
+        ctx.fillStyle = rand() > 0.4 ? 'rgba(54, 86, 40, 0.92)' : 'rgba(78, 108, 48, 0.88)';
+        ctx.beginPath();
+        ctx.arc(vx + (rand() - 0.5) * 14, y, leafR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.stroke();
     }
     return finalizeTexture(c);
   }

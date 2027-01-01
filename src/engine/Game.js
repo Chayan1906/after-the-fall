@@ -31,7 +31,7 @@ export class Game {
     this.state = 'loading'; // loading | menu | playing | paused | inventory | note | choice | gameover | ending
     this.elapsedTime = 0;
     this.playTime = 0;
-    this.worldHour = 22.25; // Moody atmospheric night start, gradually transitioning toward dawn!
+    this.worldHour = 7.6; // Misty overcast golden-sage morning (ref1 & ref4), cycles to teal night (ref3)!
     this.autoSaveTimer = 0;
     this.currentFps = 60;
     this._fpsFrames = 0;
@@ -81,8 +81,8 @@ export class Game {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x101720);
-    this.scene.fog = new THREE.FogExp2(0x141d26, 0.0155);
+    this.scene.background = new THREE.Color(0x6b7c7e);
+    this.scene.fog = new THREE.FogExp2(0x6b7c7e, 0.0115);
 
     this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.15, preset.viewDistance);
 
@@ -183,7 +183,7 @@ export class Game {
 
   startNewGame() {
     this.playTime = 0;
-    this.worldHour = 22.25;
+    this.worldHour = 7.6;
     this.activeCutscene = null;
     this._rebuildWorld();
     this.player.reset();
@@ -374,20 +374,22 @@ export class Game {
     if (this.settings.dayNightEnabled && (this.state === 'playing' || this.state === 'menu')) {
       this.worldHour = (this.worldHour + dt * 0.035) % 24;
     }
-    // 0 = deep night, 1 = bright overcast day
+    // 0 = teal twilight night (ref3), 1 = hazy overcast green-gold morning (ref1 & ref4!)
     const sunAngle = ((this.worldHour - 6) / 24) * Math.PI * 2;
     const dayFactor = Math.max(0, Math.sin(sunAngle));
 
-    const nightSky = new THREE.Color(0x101822);
-    const daySky = new THREE.Color(0x4b5c69);
-    const sky = nightSky.clone().lerp(daySky, dayFactor * 0.88);
+    const nightSky = new THREE.Color(0x162d38); // Moody teal-blue fog (ref3.jpg!)
+    const daySky = new THREE.Color(0x7c8e8a);   // Hazy sage-gold overcast sky (ref1 & ref4!)
+    const sky = nightSky.clone().lerp(daySky, dayFactor * 0.92);
     this.scene.background.copy(sky);
     this.scene.fog.color.copy(sky);
-    this.scene.fog.density = lerp(0.0175, 0.0105, dayFactor);
+    this.scene.fog.density = lerp(0.0155, 0.0098, dayFactor);
 
-    this.hemiLight.intensity = lerp(0.82, 1.35, dayFactor);
-    this.sunLight.intensity = lerp(0.88, 1.9, dayFactor);
-    this.sunLight.color.setHex(dayFactor > 0.25 ? 0xe8edf2 : 0xa5c0e0);
+    this.hemiLight.intensity = lerp(0.95, 1.55, dayFactor);
+    this.hemiLight.color.setHex(dayFactor > 0.3 ? 0xcad6d0 : 0x5c96a8);
+    this.hemiLight.groundColor.setHex(dayFactor > 0.3 ? 0x3b4534 : 0x1b2626);
+    this.sunLight.intensity = lerp(1.0, 2.25, dayFactor);
+    this.sunLight.color.setHex(dayFactor > 0.25 ? 0xf2ecd8 : 0x8cc0d4);
     this.sunLight.position.set(
       this.player.pos.x + Math.cos(sunAngle) * 48,
       26 + dayFactor * 48,
@@ -530,10 +532,10 @@ export class Game {
 
   _updateThirdPersonCamera(dt) {
     if (this.state === 'menu') {
-      // Sweeping cinematic title screen view over Dead City Streets & Hospital
-      const a = this.elapsedTime * 0.14;
-      this.camera.position.set(Math.sin(a) * 18 - 10, 8.5 + Math.sin(a * 0.7) * 1.8, 30 + Math.cos(a) * 16);
-      this.camera.lookAt(-2, 2.2, 8);
+      // Sweeping heroic view down the overgrown Dead City boulevard toward the skyline (ref1.jpg!)
+      const a = Math.sin(this.elapsedTime * 0.18) * 3.8;
+      this.camera.position.set(a, 3.6 + Math.sin(this.elapsedTime * 0.25) * 0.4, 54 + Math.cos(this.elapsedTime * 0.16) * 4);
+      this.camera.lookAt(0, 2.6, 8);
       return;
     }
 
@@ -565,10 +567,11 @@ export class Game {
     const shakeX = (Math.random() - 0.5) * this.combat.cameraShake * 0.25;
     const shakeY = (Math.random() - 0.5) * this.combat.cameraShake * 0.25;
 
-    const shoulderOffset = new THREE.Vector3(0.72, 1.82, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+    // Over-the-shoulder survival camera framed tightly on Aryan's tactical backpack (ref1 & ref4!)
+    const shoulderOffset = new THREE.Vector3(0.56, 1.66, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
     const pivot = new THREE.Vector3(p.pos.x + shoulderOffset.x, p.pos.y + shoulderOffset.y, p.pos.z + shoulderOffset.z);
 
-    const desiredDist = p.isIndoors ? 3.4 : 4.25;
+    const desiredDist = p.isIndoors ? 3.05 : 3.45;
     const camDir = new THREE.Vector3(
       Math.sin(yaw) * Math.cos(pitch),
       Math.sin(pitch) * 0.92 + 0.14,
