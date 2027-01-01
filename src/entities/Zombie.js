@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { WORLD_HALF_SIZE, ZOMBIE_TYPES } from '../config/constants.js';
 import { clamp, dist2D, lerpAngle, randRange } from '../utils/math.js';
 import { animateZombieRig, buildCharacterRig } from './CharacterRig.js';
+import { SkeletonAnimator } from './SkeletonAnimator.js';
 
 let nextZombieId = 1;
 
@@ -17,6 +18,11 @@ export class Zombie {
     this.tag = opts.tag || null;
     this.onDeath = opts.onDeath || null;
 
+    this.mesh = new THREE.Group();
+    this.mesh.position.set(x, 0, z);
+    scene.add(this.mesh);
+
+    // Fallback procedural rig until real CC0 rigged zombie GLB attaches
     this.rig = buildCharacterRig({
       isZombie: true,
       skinColor: spec.skinColor,
@@ -29,9 +35,11 @@ export class Zombie {
       isArmored: spec.id === 'tank' || spec.id === 'special_warden',
       emissiveEyes: true
     });
-    this.mesh = this.rig.root;
-    this.mesh.position.set(x, 0, z);
-    scene.add(this.mesh);
+    this.mesh.add(this.rig.root);
+
+    this.gltfRoot = null;
+    this.skelAnim = null;
+    this.hitMaterials = this.rig.materials;
 
     this.pos = new THREE.Vector3(x, 0, z);
     this.home = new THREE.Vector3(x, 0, z);
@@ -42,7 +50,7 @@ export class Zombie {
     this.hp = spec.hp;
     this.maxHp = spec.hp;
     this.alive = true;
-    this.state = opts.initialState || 'patrol'; // patrol | investigate | chase | attack | scream | return | dead
+    this.state = opts.initialState || 'patrol';
     this.stateTimer = randRange(1, 3.5);
     this.attackTimer = 0;
     this.attackAnim = 0;
@@ -53,12 +61,48 @@ export class Zombie {
     this.growlTimer = randRange(3, 12);
     this.animTime = Math.random() * 10;
     this.speed = 0;
-    this.active = true;
     this.alertMemory = 0;
     this.knockVx = 0;
     this.knockVz = 0;
-    this.targetPos = null; // Optional fixed target (e.g. shelter defense)
+    this.targetPos = null;
     this.hasAttackHit = false;
+  }
+
+  attachGLTFModel(assetManager) {
+    const modelKey =
+      this.typeId === 'runner' ? 'zombie_runner' :
+      this.typeId === 'screamer' || this.typeId === 'tank' ? 'zombie_worker' :
+      this.typeId === 'special_warden' || this.typeId === 'special_apex' ? 'zombie_armored' :
+      'zombie_normal';
+
+    const cloned = assetManager.cloneCharacter(modelKey, this.spec.height);
+    if (!cloned) return false;
+
+    assetManager.tintZombieCharacter(cloned.root, this.spec);
+    this.rig.root.visible = false;
+    this.gltfRoot = cloned.root;
+    this.mesh.add(this.gltfRoot);
+    this.skelAnim = new SkeletonAnimator(this.gltfRoot);
+
+    // Subtle eerie glowing eyes / boss aura on real rigged head bone
+    const mats = [];
+    this.gltfRoot.traverse((c) => {
+      if (!c.isMesh && !c.isSkinnedMesh) return;
+      const arr = Array.isArray(c.material) ? c.material : [c.material];
+      arr.forEach((m) => { if (m && m.emissive) mats.push(m); });
+    });
+    if (mats.length) this.hitMaterials = mats;
+
+    if (this.isBoss) {
+      const aura = new THREE.Mesh(
+        new THREE.RingGeometry(0.68, 0.88, 24),
+        new THREE.MeshBasicMaterial({ color: this.spec.eyeColor, transparent: true, opacity: 0.55, side: THREE.DoubleSide })
+      );
+      aura.rotation.x = -Math.PI / 2;
+      aura.position.y = 0.08;
+      this.mesh.add(aura);
+    }
+    return true;
   }
 
   hearSound(sx, sz, radius) {
@@ -111,23 +155,21 @@ export class Zombie {
   update(dt, player, collision, allZombies, audio, onScream, canThink = true) {
     if (!this.alive) {
       this.deathTimer += dt;
-      // Fall to ground smoothly
-      if (this.deathTimer < 0.75) {
-        this.rig.bodyPivot.rotation.x = clamp(this.deathTimer * 2.2, 0, Math.PI * 0.48);
-        this.rig.bodyPivot.position.y = Math.max(-0.55, -this.deathTimer * 0.85);
+      if (this.deathTimer < 0.8) {
+        const targetObj = this.gltfRoot || this.rig.bodyPivot;
+        targetObj.rotation.x = clamp(this.deathTimer * 2.1, 0, Math.PI * 0.48);
+        targetObj.position.y = Math.max(-0.18, this.gltfRoot ? this.deathTimer * 0.14 : -this.deathTimer * 0.7);
       }
-      if (this.deathTimer > 22) {
-        this.mesh.visible = false;
-      }
+      if (this.deathTimer > 22) this.mesh.visible = false;
       return;
     }
 
     this.animTime += dt;
     if (this.hitFlash > 0) {
       this.hitFlash = Math.max(0, this.hitFlash - dt * 5);
-      this.rig.materials[0].emissive.setRGB(this.hitFlash * 0.8, this.hitFlash * 0.1, this.hitFlash * 0.1);
-    } else {
-      this.rig.materials[0].emissive.setRGB(0, 0, 0);
+      for (const m of this.hitMaterials) m.emissive.setRGB(this.hitFlash * 0.75, this.hitFlash * 0.1, this.hitFlash * 0.1);
+    } else if (this.hitMaterials.length && this.hitMaterials[0].emissive.r > 0) {
+      for (const m of this.hitMaterials) m.emissive.setRGB(0, 0, 0);
     }
 
     if (this.staggerTimer > 0) this.staggerTimer = Math.max(0, this.staggerTimer - dt);
@@ -135,7 +177,6 @@ export class Zombie {
     if (this.attackAnim > 0) this.attackAnim = Math.max(0, this.attackAnim - dt * 2.8);
     if (this.screamTimer > 0) this.screamTimer -= dt;
 
-    // Knockback decay
     if (Math.abs(this.knockVx) > 0.05 || Math.abs(this.knockVz) > 0.05) {
       this.pos.x += this.knockVx * dt;
       this.pos.z += this.knockVz * dt;
@@ -145,35 +186,31 @@ export class Zombie {
     }
 
     const distPlayer = dist2D(this.pos.x, this.pos.z, player.pos.x, player.pos.z);
-
     if (!canThink && distPlayer > 55) {
       this.speed = 0;
       return;
     }
 
-    // Periodic ambient growls when near player
     this.growlTimer -= dt;
     if (this.growlTimer <= 0 && distPlayer < 26) {
-      audio.playZombieGrowl(this.spec.id);
+      audio.playZombieGrowl(this.spec.id, this.pos, player);
       this.growlTimer = this.state === 'chase' ? randRange(4.5, 9) : randRange(9, 17);
     }
 
-    // Detection check
     const playerNoise = player.getNoiseLevel();
-    const effectiveDetect = this.spec.detectRange + (player.flashlightOn && !player.isIndoors ? 3 : 0);
+    const stealthMult = player.crouching ? 0.58 : 1.0;
+    const effectiveDetect = (this.spec.detectRange + (player.flashlightOn && !player.isIndoors ? 3 : 0)) * stealthMult;
     let seesPlayer = false;
     if (player.alive && distPlayer < effectiveDetect) {
       seesPlayer = collision.hasLineOfSight(
         this.pos.x, this.pos.y + 1.45, this.pos.z,
-        player.pos.x, player.pos.y + 1.25, player.pos.z
+        player.pos.x, player.pos.y + (player.crouching ? 0.85 : 1.25), player.pos.z
       );
     }
 
-    if (seesPlayer || (player.alive && distPlayer < Math.max(3.5, playerNoise))) {
+    if (seesPlayer || (player.alive && distPlayer < Math.max(player.crouching ? 2.2 : 3.5, playerNoise))) {
       this.alertMemory = 10.0;
-      if (this.state !== 'attack' && this.state !== 'scream') {
-        this.state = 'chase';
-      }
+      if (this.state !== 'attack' && this.state !== 'scream') this.state = 'chase';
     }
 
     let moveX = 0;
@@ -182,19 +219,12 @@ export class Zombie {
 
     if (this.state === 'scream') {
       this.stateTimer -= dt;
-      targetSpd = 0;
-      if (this.stateTimer <= 0) {
-        this.state = 'chase';
-      }
+      if (this.stateTimer <= 0) this.state = 'chase';
     } else if (this.state === 'patrol') {
       this.stateTimer -= dt;
       const dTarget = dist2D(this.pos.x, this.pos.z, this.patrolTarget.x, this.patrolTarget.z);
       if (this.stateTimer <= 0 || dTarget < 1.1) {
-        this.patrolTarget.set(
-          this.home.x + randRange(-10, 10),
-          0,
-          this.home.z + randRange(-10, 10)
-        );
+        this.patrolTarget.set(this.home.x + randRange(-10, 10), 0, this.home.z + randRange(-10, 10));
         this.stateTimer = randRange(3.5, 7.5);
       }
       if (dTarget > 0.8) {
@@ -222,15 +252,15 @@ export class Zombie {
         this.state = 'patrol';
       }
     } else if (this.state === 'chase') {
-      // Screamer / boss special shriek
       if (this.spec.screamRadius && this.screamTimer <= 0 && distPlayer < 22 && distPlayer > 5) {
         this.state = 'scream';
         this.stateTimer = 1.15;
         this.screamTimer = this.spec.screamCooldown || 12;
-        audio.playZombieGrowl('screamer');
+        audio.playZombieGrowl('screamer', this.pos, player);
         if (onScream) onScream(this);
         this.speed = 0;
-        animateZombieRig(this.rig, { state: 'scream', speed: 0, time: this.animTime, type: this.spec.id });
+        if (this.skelAnim) this.skelAnim.updateZombie({ state: 'scream', speed: 0, time: this.animTime, type: this.spec.id });
+        else animateZombieRig(this.rig, { state: 'scream', speed: 0, time: this.animTime, type: this.spec.id });
         return;
       }
 
@@ -249,28 +279,19 @@ export class Zombie {
         moveX = (goalX - this.pos.x) / dGoal;
         moveZ = (goalZ - this.pos.z) / dGoal;
         targetSpd = this.spec.speed;
-
         if (!this.isBoss && !this.targetPos && this.alertMemory <= 0 && distPlayer > this.spec.detectRange * 1.35) {
           this.state = 'return';
         }
       }
     } else if (this.state === 'attack') {
-      const dx = player.pos.x - this.pos.x;
-      const dz = player.pos.z - this.pos.z;
-      this.yaw = lerpAngle(this.yaw, Math.atan2(dx, dz), Math.min(1, dt * 10));
-      targetSpd = 0;
+      this.yaw = lerpAngle(this.yaw, Math.atan2(player.pos.x - this.pos.x, player.pos.z - this.pos.z), Math.min(1, dt * 10));
       if (!this.hasAttackHit && this.attackAnim < 0.62) {
         this.hasAttackHit = true;
-        if (player.alive && distPlayer <= this.spec.attackRange + 0.55) {
-          player.takeDamage(this.spec.attackDamage);
-        }
+        if (player.alive && distPlayer <= this.spec.attackRange + 0.55) player.takeDamage(this.spec.attackDamage);
       }
-      if (this.attackTimer <= 0) {
-        this.state = 'chase';
-      }
+      if (this.attackTimer <= 0) this.state = 'chase';
     }
 
-    // Soft separation from nearby zombies
     if (targetSpd > 0) {
       let sepX = 0;
       let sepZ = 0;
@@ -288,22 +309,16 @@ export class Zombie {
       moveX += sepX;
       moveZ += sepZ;
       const len = Math.hypot(moveX, moveZ);
-      if (len > 0.01) {
-        moveX /= len;
-        moveZ /= len;
-      }
+      if (len > 0.01) { moveX /= len; moveZ /= len; }
 
       if (this.staggerTimer > 0) targetSpd *= 0.25;
-      const vx = moveX * targetSpd;
-      const vz = moveZ * targetSpd;
-      this.pos.x += vx * dt;
-      this.pos.z += vz * dt;
+      this.pos.x += moveX * targetSpd * dt;
+      this.pos.z += moveZ * targetSpd * dt;
       collision.resolveCircle(this.pos, this.spec.radius, this.spec.height);
 
       const lim = WORLD_HALF_SIZE - 1.8;
       this.pos.x = clamp(this.pos.x, -lim, lim);
       this.pos.z = clamp(this.pos.z, -lim, lim);
-
       this.yaw = lerpAngle(this.yaw, Math.atan2(moveX, moveZ), Math.min(1, dt * 7));
       this.speed = targetSpd;
     } else {
@@ -313,14 +328,25 @@ export class Zombie {
     this.mesh.position.copy(this.pos);
     this.mesh.rotation.y = this.yaw;
 
-    animateZombieRig(this.rig, {
-      state: this.state,
-      speed: this.speed,
-      time: this.animTime,
-      attackProgress: this.attackAnim,
-      stagger: this.staggerTimer * 3,
-      type: this.spec.id
-    });
+    if (this.skelAnim) {
+      this.skelAnim.updateZombie({
+        state: this.state,
+        speed: this.speed,
+        time: this.animTime,
+        attackProgress: this.attackAnim,
+        stagger: this.staggerTimer * 3,
+        type: this.spec.id
+      });
+    } else {
+      animateZombieRig(this.rig, {
+        state: this.state,
+        speed: this.speed,
+        time: this.animTime,
+        attackProgress: this.attackAnim,
+        stagger: this.staggerTimer * 3,
+        type: this.spec.id
+      });
+    }
   }
 
   dispose() {

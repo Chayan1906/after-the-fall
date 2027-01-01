@@ -280,21 +280,34 @@ export class AudioManager {
     this._playNoiseBurst(0.16, 'lowpass', 480, 1.0, 0.24);
   }
 
-  playZombieGrowl(kind = 'normal') {
+  _getSpatialPanGain(sourcePos, listener) {
+    if (!sourcePos || !listener) return { vol: 1, pan: 0 };
+    const dx = sourcePos.x - listener.pos.x;
+    const dz = sourcePos.z - listener.pos.z;
+    const dist = Math.hypot(dx, dz);
+    const vol = Math.max(0.08, Math.min(1, 1 - dist / 34));
+    const rightX = Math.cos(listener.camYaw || 0);
+    const rightZ = -Math.sin(listener.camYaw || 0);
+    const pan = dist > 0.2 ? Math.max(-0.9, Math.min(0.9, (dx * rightX + dz * rightZ) / dist)) : 0;
+    return { vol, pan };
+  }
+
+  playZombieGrowl(kind = 'normal', sourcePos = null, listener = null) {
     if (!this.ctx || !this.unlocked) return;
+    const { vol } = this._getSpatialPanGain(sourcePos, listener);
     if (kind === 'screamer') {
-      this._playTone('sawtooth', 620, 1180, 0.65, 0.22);
-      this._playTone('sawtooth', 580, 920, 0.8, 0.18, 0.05);
-      this._playNoiseBurst(0.75, 'bandpass', 1600, 3.0, 0.24);
+      this._playTone('sawtooth', 620, 1180, 0.65, 0.22 * vol);
+      this._playTone('sawtooth', 580, 920, 0.8, 0.18 * vol, 0.05);
+      this._playNoiseBurst(0.75, 'bandpass', 1600, 3.0, 0.24 * vol);
     } else if (kind === 'tank' || kind === 'special_warden' || kind === 'special_apex') {
-      this._playTone('sawtooth', 95 + Math.random() * 20, 44, 0.55, 0.3);
-      this._playNoiseBurst(0.45, 'lowpass', 420, 1.2, 0.24);
+      this._playTone('sawtooth', 95 + Math.random() * 20, 44, 0.55, 0.3 * vol);
+      this._playNoiseBurst(0.45, 'lowpass', 420, 1.2, 0.24 * vol);
     } else if (kind === 'runner') {
-      this._playTone('sawtooth', 260 + Math.random() * 60, 130, 0.24, 0.18);
-      this._playNoiseBurst(0.22, 'bandpass', 980, 2.0, 0.15);
+      this._playTone('sawtooth', 260 + Math.random() * 60, 130, 0.24, 0.18 * vol);
+      this._playNoiseBurst(0.22, 'bandpass', 980, 2.0, 0.15 * vol);
     } else {
-      this._playTone('sawtooth', 135 + Math.random() * 40, 74, 0.38, 0.16);
-      this._playNoiseBurst(0.32, 'bandpass', 520, 1.4, 0.12);
+      this._playTone('sawtooth', 135 + Math.random() * 40, 74, 0.38, 0.16 * vol);
+      this._playNoiseBurst(0.32, 'bandpass', 520, 1.4, 0.12 * vol);
     }
   }
 

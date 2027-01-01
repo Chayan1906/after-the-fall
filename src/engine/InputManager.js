@@ -58,7 +58,7 @@ export class InputManager {
     if (e.code && e.code !== 'Unidentified') return e.code;
     const k = (e.key || '').toLowerCase();
     const map = {
-      w: 'KeyW', a: 'KeyA', s: 'KeyS', d: 'KeyD',
+      c: 'KeyC', w: 'KeyW', a: 'KeyA', s: 'KeyS', d: 'KeyD',
       e: 'KeyE', f: 'KeyF', r: 'KeyR',
       '1': 'Digit1', '2': 'Digit2', '3': 'Digit3', '4': 'Digit4', '5': 'Digit5',
       ' ': 'Space', shift: 'ShiftLeft', tab: 'Tab', escape: 'Escape',

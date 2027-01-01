@@ -140,7 +140,7 @@ export class UIManager {
               <span id="ammo-res" class="ammo-res"></span>
             </div>
           </div>
-          <div class="quick-hint">[F] Light • [R] Reload • [Tab] Bag • [Esc] Pause</div>
+          <div class="quick-hint">[C] Crouch • [F] Light • [R] Reload • [Tab] Bag • [Esc] Pause</div>
         </div>
 
         <!-- Pointer lock nudge on desktop -->
@@ -262,6 +262,10 @@ export class UIManager {
             <label class="setting-row">
               <span>Mouse Sensitivity</span>
               <input id="set-sens" type="range" min="0.4" max="2.2" step="0.1" />
+            </label>
+            <label class="setting-row">
+              <span>Camera Distance</span>
+              <input id="set-camdist" type="range" min="2.4" max="6.0" step="0.2" />
             </label>
             <label class="setting-row check-row">
               <span>Invert Camera Y</span>
@@ -476,6 +480,7 @@ export class UIManager {
         musicVolume: parseFloat(q('#set-music').value),
         sfxVolume: parseFloat(q('#set-sfx').value),
         mouseSensitivity: parseFloat(q('#set-sens').value),
+        cameraDistance: parseFloat(q('#set-camdist').value),
         invertY: q('#set-invert').checked,
         autoSave: q('#set-autosave').checked,
         dayNightEnabled: q('#set-daynight').checked,
@@ -684,6 +689,7 @@ export class UIManager {
     q('#set-music').value = s.musicVolume;
     q('#set-sfx').value = s.sfxVolume;
     q('#set-sens').value = s.mouseSensitivity;
+    q('#set-camdist').value = s.cameraDistance ?? 3.6;
     q('#set-invert').checked = Boolean(s.invertY);
     q('#set-autosave').checked = Boolean(s.autoSave);
     q('#set-daynight').checked = Boolean(s.dayNightEnabled);

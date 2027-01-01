@@ -11,20 +11,33 @@ export class Player {
     this.inventory = inventory;
     this.audio = audio;
 
+    // Container root (always faces +Z in local space)
+    this.mesh = new THREE.Group();
+    scene.add(this.mesh);
+
+    // Fallback procedural rig until real rigged Soldier.glb attaches
     this.rig = buildCharacterRig({
       isZombie: false,
       skinColor: 0xc99675,
-      clothColor: 0x3a4d3f, // Olive survival field jacket
+      clothColor: 0x3a4d3f,
       pantsColor: 0x26292e,
       hairColor: 0x191512,
-      accentColor: 0x9b4528, // Burnt rust scarf
+      accentColor: 0x9b4528,
       backpack: true
     });
-    this.mesh = this.rig.root;
-    scene.add(this.mesh);
+    this.mesh.add(this.rig.root);
+
+    // Real GLTF rigged model + AnimationMixer state
+    this.gltfRoot = null;
+    this.mixer = null;
+    this.actions = {};
+    this.activeActionName = 'Idle';
+    this.gltfWeaponMeshes = {};
+    this.rightHandBone = null;
+    this.materialsList = this.rig.materials;
 
     // Shoulder/chest tactical flashlight
-    this.flashlight = new THREE.SpotLight(0xfff1d6, 2.8, 30, Math.PI / 5.2, 0.55, 1.35);
+    this.flashlight = new THREE.SpotLight(0xfff1d6, 3.2, 32, Math.PI / 5.2, 0.55, 1.3);
     this.flashlight.castShadow = false;
     this.flashlight.position.set(0.24, 1.45, 0.25);
     this.flashlightTarget = new THREE.Object3D();
@@ -44,8 +57,9 @@ export class Player {
     this.vel = new THREE.Vector3();
     this.yaw = Math.PI; // Facing north (-Z) toward Ward 3B doorway
     this.camYaw = 0; // Camera looks toward -Z when camYaw === 0
-    this.camPitch = 0.2;
+    this.camPitch = 0.18;
     this.isGrounded = true;
+    this.crouching = false;
 
     // Survival stats
     this.health = 100;
@@ -69,7 +83,6 @@ export class Player {
     this.recoilPitch = 0;
     this.recoilYaw = 0;
 
-    // Footstep timer
     this.stepTimer = 0;
     this.kills = 0;
     this.currentSpeed = 0;
@@ -81,12 +94,96 @@ export class Player {
     this._syncWeaponMesh();
   }
 
+  attachGLTFModel(assetManager) {
+    const cloned = assetManager.cloneCharacter('aryan', 1.78);
+    if (!cloned) return false;
+
+    // Hide fallback rig, attach real rigged Soldier.glb (faces -Z natively -> rotate PI to face +Z!)
+    this.rig.root.visible = false;
+    const holder = new THREE.Group();
+    holder.rotation.y = Math.PI;
+    holder.add(cloned.root);
+    this.mesh.add(holder);
+    this.gltfRoot = holder;
+
+    // Subtle dark olive survivor grading on Soldier materials
+    const mats = [];
+    cloned.root.traverse((c) => {
+      if (!c.isMesh && !c.isSkinnedMesh) return;
+      const arr = Array.isArray(c.material) ? c.material : [c.material];
+      arr.forEach((m) => {
+        if (m && m.color) {
+          m.color.multiply(new THREE.Color(0x8c9688));
+          mats.push(m);
+        }
+      });
+    });
+    if (mats.length) this.materialsList = mats;
+
+    // Setup AnimationMixer with Idle / Walk / Run skeletal clips
+    this.mixer = new THREE.AnimationMixer(cloned.root);
+    this.actions = {};
+    for (const clip of cloned.animations) {
+      const action = this.mixer.clipAction(clip);
+      this.actions[clip.name] = action;
+    }
+    if (this.actions.Idle) {
+      this.actions.Idle.play();
+      this.activeActionName = 'Idle';
+    }
+
+    // Attach real 3D Backpack.glb cleanly to Aryan's back so it never inherits Mixamo bone axis flips
+    if (assetManager.hasModel('backpack')) {
+      const bp = assetManager.cloneProp('backpack', 0.56);
+      if (bp) {
+        bp.position.set(0, 0.96, -0.2);
+        bp.rotation.set(0, 0, 0);
+        this.mesh.add(bp);
+        this.gltfBackpack = bp;
+      }
+    }
+
+    // Attach real 3D weapons to Mixamo RightHand bone
+    this.rightHandBone = assetManager.findBone(cloned.root, ['righthand', 'hand.r']);
+    if (this.rightHandBone) {
+      const weapMap = {
+        bat: ['w_axe', 68],
+        knife: ['w_knife', 30],
+        pistol: ['w_pistol', 24],
+        shotgun: ['w_shotgun', 74],
+        rifle: ['w_rifle', 80]
+      };
+      for (const [wid, [assetKey, cmScale]] of Object.entries(weapMap)) {
+        const wm = assetManager.cloneProp(assetKey, cmScale);
+        if (!wm) continue;
+        wm.visible = false;
+        wm.rotation.set(-Math.PI * 0.45, Math.PI, 0);
+        wm.position.set(2, 10, 4);
+        this.rightHandBone.add(wm);
+        this.gltfWeaponMeshes[wid] = wm;
+      }
+    }
+
+    this._syncWeaponMesh();
+    return true;
+  }
+
+  _setAnim(name) {
+    if (!this.mixer || !this.actions[name] || this.activeActionName === name) return;
+    const prev = this.actions[this.activeActionName];
+    const next = this.actions[name];
+    next.reset().fadeIn(0.18).play();
+    if (prev) prev.fadeOut(0.18);
+    this.activeActionName = name;
+  }
+
   reset() {
     this.pos.set(-62, 0, 66);
     this.vel.set(0, 0, 0);
     this.yaw = Math.PI;
     this.camYaw = 0;
-    this.camPitch = 0.2;
+    this.camPitch = 0.18;
+    this.crouching = false;
     this.health = 100;
     this.stamina = 100;
     this.hunger = 92;
@@ -166,14 +263,15 @@ export class Player {
         if (band) band.visible = this.batReinforced;
       }
     }
+    for (const [id, mesh] of Object.entries(this.gltfWeaponMeshes)) {
+      mesh.visible = id === this.equippedWeapon;
+    }
   }
 
   modifyHealth(delta) {
     if (!this.alive) return;
     this.health = clamp(this.health + delta, 0, 100);
-    if (this.health <= 0) {
-      this.alive = false;
-    }
+    if (this.health <= 0) this.alive = false;
   }
 
   takeDamage(amount) {
@@ -208,7 +306,7 @@ export class Player {
   }
 
   getMuzzleWorldPos() {
-    const wp = new THREE.Vector3(0.28, 1.38, 0.72);
+    const wp = new THREE.Vector3(0.28, this.crouching ? 1.02 : 1.38, 0.72);
     wp.applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw);
     wp.add(this.pos);
     return wp;
@@ -238,11 +336,9 @@ export class Player {
       if (this.muzzleFlashTimer <= 0) this.muzzleLight.intensity = 0;
     }
 
-    // Recoil recovery
     this.recoilPitch *= Math.exp(-10 * dt);
     this.recoilYaw *= Math.exp(-10 * dt);
 
-    // Reload tick
     if (this.reloadTimer > 0) {
       this.reloadTimer -= dt;
       if (this.reloadTimer <= 0) {
@@ -257,6 +353,12 @@ export class Player {
     const invert = settings.invertY ? -1 : 1;
     this.camYaw -= look.dx * sens;
     this.camPitch = clamp(this.camPitch + look.dy * sens * invert, -0.58, 0.78);
+
+    // Toggle Crouch (C)
+    if (input.consumeJustPressed('KeyC')) {
+      this.crouching = !this.crouching;
+      this.audio.playUI('click');
+    }
 
     // Flashlight toggle (F)
     if (input.consumeJustPressed('KeyF')) {
@@ -274,12 +376,10 @@ export class Player {
       this.cycleWeapon(wheel > 0 ? 1 : -1);
     }
 
-    // Reload key
     if (input.consumeJustPressed('KeyR')) {
       this.startReload();
     }
 
-    // Movement relative to camera yaw (camera looks toward -sin(yaw), -cos(yaw))
     const move = input.getMoveVector();
     const fwdX = -Math.sin(this.camYaw);
     const fwdZ = -Math.cos(this.camYaw);
@@ -294,32 +394,27 @@ export class Player {
       dirZ /= mag;
     }
 
-    const wantSprint = input.isSprinting() && mag > 0.15 && this.stamina > 8 && this.hunger > 5;
+    const wantSprint = !this.crouching && input.isSprinting() && mag > 0.15 && this.stamina > 8 && this.hunger > 5;
+    if (wantSprint && this.crouching) this.crouching = false;
     const lowVitalPenalty = (this.hunger <= 5 || this.hydration <= 5) ? 0.78 : 1.0;
-    const maxSpeed = (wantSprint ? 7.35 : 4.25) * lowVitalPenalty;
+    const maxSpeed = (this.crouching ? 2.45 : wantSprint ? 7.35 : 4.25) * lowVitalPenalty;
 
-    const targetVx = dirX * maxSpeed;
-    const targetVz = dirZ * maxSpeed;
     const accel = this.isGrounded ? 16 : 6;
-    this.vel.x += (targetVx - this.vel.x) * Math.min(1, accel * dt);
-    this.vel.z += (targetVz - this.vel.z) * Math.min(1, accel * dt);
+    this.vel.x += (dirX * maxSpeed - this.vel.x) * Math.min(1, accel * dt);
+    this.vel.z += (dirZ * maxSpeed - this.vel.z) * Math.min(1, accel * dt);
 
-    // Jump
     if (input.consumeJustPressed('Space') && this.isGrounded && this.stamina >= 12) {
+      this.crouching = false;
       this.vel.y = 7.6;
       this.isGrounded = false;
       this.stamina = Math.max(0, this.stamina - 12);
     }
 
-    // Gravity
     this.vel.y -= GRAVITY * dt;
-
-    // Integrate & collide
     this.pos.x += this.vel.x * dt;
     this.pos.z += this.vel.z * dt;
-    collision.resolveCircle(this.pos, PLAYER_RADIUS, PLAYER_HEIGHT);
+    collision.resolveCircle(this.pos, PLAYER_RADIUS, this.crouching ? 1.2 : PLAYER_HEIGHT);
 
-    // World bounds
     const limit = WORLD_HALF_SIZE - 1.5;
     this.pos.x = clamp(this.pos.x, -limit, limit);
     this.pos.z = clamp(this.pos.z, -limit, limit);
@@ -336,69 +431,81 @@ export class Player {
 
     this.currentSpeed = Math.hypot(this.vel.x, this.vel.z);
 
-    // Character facing: face camera forward when aiming/shooting gun, or movement direction
     const isGun = this.getEquippedWeaponDef().type === 'firearm';
     if (isGun && (input.isAttackHeld() || this.attackAnim > 0.1 || input.pointerLocked)) {
-      const targetYaw = this.camYaw + Math.PI;
-      this.yaw = lerpAngle(this.yaw, targetYaw, Math.min(1, dt * 14));
+      this.yaw = lerpAngle(this.yaw, this.camYaw + Math.PI, Math.min(1, dt * 14));
     } else if (this.currentSpeed > 0.35) {
-      const moveYaw = Math.atan2(this.vel.x, this.vel.z);
-      this.yaw = lerpAngle(this.yaw, moveYaw, Math.min(1, dt * 11));
+      this.yaw = lerpAngle(this.yaw, Math.atan2(this.vel.x, this.vel.z), Math.min(1, dt * 11));
     }
 
-    // Stamina drain / regen
     if (wantSprint && this.currentSpeed > 4.6) {
       this.stamina = Math.max(0, this.stamina - 21 * dt);
     } else {
-      const regen = this.hydration > 15 ? 16 : 8;
-      this.stamina = Math.min(100, this.stamina + regen * dt);
+      this.stamina = Math.min(100, this.stamina + (this.hydration > 15 ? 16 : 8) * dt);
     }
 
-    // Hunger & Hydration gentle survival pressure
-    const exertion = wantSprint ? 1.7 : 1.0;
+    const exertion = wantSprint ? 1.7 : this.crouching ? 0.8 : 1.0;
     this.hunger = Math.max(0, this.hunger - 0.17 * exertion * dt);
     this.hydration = Math.max(0, this.hydration - 0.24 * exertion * dt);
-    if (this.hunger <= 0 || this.hydration <= 0) {
-      this.modifyHealth(-1.35 * dt);
-    }
+    if (this.hunger <= 0 || this.hydration <= 0) this.modifyHealth(-1.35 * dt);
 
-    // Indoors check & flashlight brightness
     this.isIndoors = collision.isIndoors(this.pos.x, this.pos.z);
     const nightBoost = 1.0 - timeOfDayFactor * 0.55;
-    this.flashlight.intensity = this.flashlightOn ? (this.isIndoors ? 3.8 : 2.6 + nightBoost * 1.4) : 0;
+    this.flashlight.intensity = this.flashlightOn ? (this.isIndoors ? 3.8 : 2.2 + nightBoost * 1.6) : 0;
 
-    // Footstep SFX
-    if (this.isGrounded && this.currentSpeed > 1.1) {
+    if (this.isGrounded && this.currentSpeed > 1.1 && !this.crouching) {
       this.stepTimer -= dt;
       if (this.stepTimer <= 0) {
         this.stepTimer = wantSprint ? 0.3 : 0.46;
-        const surf = this.isIndoors ? 'tile' : 'concrete';
-        this.audio.playFootstep(surf, wantSprint);
+        this.audio.playFootstep(this.isIndoors ? 'tile' : 'concrete', wantSprint);
       }
     }
 
-    // Sync mesh & animations
     this.mesh.position.copy(this.pos);
     this.mesh.rotation.y = this.yaw;
 
-    animateHumanRig(this.rig, {
-      speed: this.currentSpeed,
-      time: this.animTime,
-      weaponId: this.equippedWeapon,
-      attackProgress: this.attackAnim,
-      isGrounded: this.isGrounded,
-      aimPitch: -this.camPitch * 0.7
-    });
+    // Drive real rigged GLB AnimationMixer OR fallback procedural rig
+    if (this.mixer && this.gltfRoot) {
+      if (this.currentSpeed > 4.8) this._setAnim('Run');
+      else if (this.currentSpeed > 0.35) this._setAnim('Walk');
+      else this._setAnim('Idle');
 
-    // Subtle hit flash tint
-    if (this.hitFlash > 0.01) {
-      this.rig.materials[1].emissive.setRGB(this.hitFlash * 0.45, 0, 0);
+      const rate = this.activeActionName === 'Walk' ? (this.crouching ? 0.65 : 1.05) : 1.0;
+      this.mixer.timeScale = rate;
+      this.mixer.update(dt);
+
+      // Subtle crouch scale & backpack bob tracking
+      const targetScaleY = this.crouching ? 0.78 : 1.0;
+      this.gltfRoot.scale.y += (targetScaleY - this.gltfRoot.scale.y) * Math.min(1, dt * 12);
+      if (this.gltfBackpack) {
+        const walkBob = this.currentSpeed > 0.35 ? Math.abs(Math.sin(this.animTime * 8.5)) * 0.035 : Math.sin(this.animTime * 2) * 0.008;
+        this.gltfBackpack.position.y = (this.crouching ? 0.72 : 0.96) + walkBob;
+      }
+      if (this.rightHandBone && this.attackAnim > 0.05) {
+        this.gltfRoot.rotation.x = Math.sin(this.attackAnim * Math.PI) * 0.08;
+      } else {
+        this.gltfRoot.rotation.x = 0;
+      }
     } else {
-      this.rig.materials[1].emissive.setRGB(0, 0, 0);
+      animateHumanRig(this.rig, {
+        speed: this.currentSpeed,
+        time: this.animTime,
+        weaponId: this.equippedWeapon,
+        attackProgress: this.attackAnim,
+        isGrounded: this.isGrounded,
+        aimPitch: -this.camPitch * 0.7
+      });
+    }
+
+    for (const m of this.materialsList) {
+      if (m && m.emissive) {
+        m.emissive.setRGB(this.hitFlash * 0.45, 0, 0);
+      }
     }
   }
 
   getNoiseLevel() {
+    if (this.crouching) return 1.5;
     if (this.currentSpeed > 5.0) return 14;
     if (this.currentSpeed > 1.5) return 6;
     return 0;
@@ -406,16 +513,10 @@ export class Player {
 
   serialize() {
     return {
-      x: this.pos.x,
-      y: this.pos.y,
-      z: this.pos.z,
-      yaw: this.yaw,
-      camYaw: this.camYaw,
-      camPitch: this.camPitch,
-      health: this.health,
-      stamina: this.stamina,
-      hunger: this.hunger,
-      hydration: this.hydration,
+      x: this.pos.x, y: this.pos.y, z: this.pos.z,
+      yaw: this.yaw, camYaw: this.camYaw, camPitch: this.camPitch,
+      crouching: this.crouching,
+      health: this.health, stamina: this.stamina, hunger: this.hunger, hydration: this.hydration,
       unlockedWeapons: Array.from(this.unlockedWeapons),
       equippedWeapon: this.equippedWeapon,
       batReinforced: this.batReinforced,
@@ -430,8 +531,9 @@ export class Player {
     if (!data) return;
     this.pos.set(data.x ?? -62, data.y ?? 0, data.z ?? 66);
     this.yaw = data.yaw ?? Math.PI;
-    this.camYaw = data.camYaw ?? Math.PI;
-    this.camPitch = data.camPitch ?? 0.2;
+    this.camYaw = data.camYaw ?? 0;
+    this.camPitch = data.camPitch ?? 0.18;
+    this.crouching = Boolean(data.crouching);
     this.health = clamp(data.health ?? 100, 10, 100);
     this.stamina = clamp(data.stamina ?? 100, 0, 100);
     this.hunger = clamp(data.hunger ?? 90, 0, 100);

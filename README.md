@@ -13,11 +13,18 @@ Play directly in Chrome, Edge, Firefox, or Safari — **no downloads, no install
 | Jump | `Space` | `JMP` button |
 | Attack / Shoot | Left Mouse Button | `ATK` button |
 | Reload | `R` | `RLD` button |
+| Crouch / Stealth | `C` | — |
 | Interact / Loot / Doors / Talk | `E` | `USE` button |
 | Flashlight | `F` | — |
 | Switch Weapon | `1`–`5` or Mouse Wheel | Inventory modal |
 | Inventory & Crafting | `Tab` | `BAG` button |
 | Pause / Save | `Esc` | `II` button |
+
+## Real 3D Assets & Credits
+This game bundles real **CC0 / MIT** rigged GLB/GLTF 3D models, skeletal animations (`THREE.AnimationMixer`), Poly Haven 1K PBR Diffuse/Normal/Roughness maps, and an overcast HDRI sky map locally under `public/assets/`. See [ASSET_CREDITS.md](./ASSET_CREDITS.md) and [LICENSES.md](./LICENSES.md).
+
+## Interconnected City Zones (11)
+St. Jude Hospital • Shopping District • Parking Area • Police Station • Dead City Centre • Radio Outpost • Mercy Haven Shelter • Subway Tunnel • Helios Bio-Lab • Military Checkpoint • Sector 9 Facility
 
 ## Story Campaign (6 Missions)
 1. **The Awakening** — Escape St. Jude Hospital and learn survival basics.

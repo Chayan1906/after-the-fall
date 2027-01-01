@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { QUALITY_PRESETS, ZONES } from '../config/constants.js';
 import { AudioManager } from '../audio/AudioManager.js';
 import { TextureLibrary } from '../utils/textures.js';
+import { AssetManager } from '../core/AssetManager.js';
 import { dist2D, lerp } from '../utils/math.js';
 import { CollisionSystem } from '../world/CollisionSystem.js';
 import { WorldBuilder } from '../world/WorldBuilder.js';
@@ -26,7 +27,9 @@ export class Game {
     this.audio.setSettings(this.settings);
     this.input = new InputManager(canvas);
     this.texLib = new TextureLibrary();
+    this.assets = new AssetManager();
     this.collision = new CollisionSystem();
+    this.chunkProps = [];
 
     this.state = 'loading'; // loading | menu | playing | paused | inventory | note | choice | gameover | ending
     this.elapsedTime = 0;
@@ -119,18 +122,28 @@ export class Game {
   }
 
   async init() {
-    this.ui.setLoading(0.22, 'Generating procedural PBR textures...');
-    await new Promise((r) => setTimeout(r, 30));
+    this.ui.setLoading(0.08, 'Loading real 3D models, PBR maps & HDRI sky...');
+    const loaded = await this.assets.loadAll(this.renderer, (pct, label) => {
+      this.ui.setLoading(0.08 + pct * 0.72, label);
+    });
+    if (this.assets.envTexture) {
+      this.scene.environment = this.assets.envTexture;
+      this.scene.environmentIntensity = 0.75;
+    }
 
-    this.ui.setLoading(0.55, 'Constructing St. Jude Hospital & Dead City...');
+    // Attach real rigged Soldier.glb + Backpack + 3D Weapons to Aryan!
+    this.player.attachGLTFModel(this.assets);
+
+    this.ui.setLoading(0.84, 'Constructing 11-zone abandoned city district...');
     this._rebuildWorld();
-    await new Promise((r) => setTimeout(r, 30));
+    await new Promise((r) => setTimeout(r, 20));
 
-    this.ui.setLoading(0.84, 'Spawning weather, particles & infected AI...');
+    this.ui.setLoading(0.94, 'Spawning weather, particles & infected AI...');
     const preset = QUALITY_PRESETS[this.settings.quality] || QUALITY_PRESETS.medium;
     this.particles.initWeather(preset.rainCount, preset.dustCount);
     this._wireCombat();
 
+    console.log(`AFTER THE FALL loaded: ${loaded.models} GLB/GLTF models, ${loaded.pbrSets} PBR sets`, loaded.failed.length ? `(fallbacks: ${loaded.failed.join(', ')})` : '');
     this.ui.setLoading(1.0, 'Ready.');
     await new Promise((r) => setTimeout(r, 120));
     this.ui.hideLoading();
@@ -146,7 +159,7 @@ export class Game {
       this.worldBuilder.dispose();
     }
     this.collision.clear();
-    this.worldBuilder = new WorldBuilder(this.scene, this.collision, this.texLib);
+    this.worldBuilder = new WorldBuilder(this.scene, this.collision, this.texLib, this.assets);
     const res = this.worldBuilder.build();
     this.interactables = res.interactables;
     this.npcs = res.npcs;
@@ -154,6 +167,7 @@ export class Game {
     this.flickerLights = res.flickerLights;
     this.beacons = res.beacons;
     this.worldLights = res.worldLights || [];
+    this.chunkProps = res.chunkProps || [];
     this.campfire = res.campfire;
   }
 
@@ -567,11 +581,13 @@ export class Game {
     const shakeX = (Math.random() - 0.5) * this.combat.cameraShake * 0.25;
     const shakeY = (Math.random() - 0.5) * this.combat.cameraShake * 0.25;
 
-    // Over-the-shoulder survival camera framed tightly on Aryan's tactical backpack (ref1 & ref4!)
-    const shoulderOffset = new THREE.Vector3(0.56, 1.66, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+    // Over-the-shoulder survival camera (supports Crouch drop & Settings Camera Distance!)
+    const camDistBase = this.settings.cameraDistance ?? 3.6;
+    const pivotY = p.crouching ? 1.24 : 1.66;
+    const shoulderOffset = new THREE.Vector3(0.56, pivotY, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
     const pivot = new THREE.Vector3(p.pos.x + shoulderOffset.x, p.pos.y + shoulderOffset.y, p.pos.z + shoulderOffset.z);
 
-    const desiredDist = p.isIndoors ? 3.05 : 3.45;
+    const desiredDist = p.isIndoors ? Math.min(3.15, camDistBase) : camDistBase;
     const camDir = new THREE.Vector3(
       Math.sin(yaw) * Math.cos(pitch),
       Math.sin(pitch) * 0.92 + 0.14,
@@ -690,6 +706,16 @@ export class Game {
       }
     }
 
+    // Chunk / distance-based visibility culling for heavy 3D environment props
+    const focusX = this.state === 'menu' ? this.camera.position.x : this.player.pos.x;
+    const focusZ = this.state === 'menu' ? this.camera.position.z : this.player.pos.z;
+    for (let i = 0; i < this.chunkProps.length; i++) {
+      const cp = this.chunkProps[i];
+      const dx = cp.x - focusX;
+      const dz = cp.z - focusZ;
+      cp.obj.visible = (dx * dx + dz * dz) <= cp.maxDist * cp.maxDist;
+    }
+
     // Weather particles & camera
     this._updateThirdPersonCamera(dt);
     this.particles.update(dt, this.state === 'menu' ? this.camera.position : this.player.pos, this.state === 'playing' && this.player.isIndoors, this.elapsedTime);
@@ -719,6 +745,7 @@ export class Game {
     this.input.dispose();
     this.audio.dispose();
     this.particles.dispose();
+    this.assets?.dispose();
     this.texLib.dispose();
     this.renderer.dispose();
   }

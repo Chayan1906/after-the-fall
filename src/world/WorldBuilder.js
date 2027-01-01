@@ -5,10 +5,11 @@ import { NPC } from '../entities/NPC.js';
 import { Zombie } from '../entities/Zombie.js';
 
 export class WorldBuilder {
-  constructor(scene, collision, texLib) {
+  constructor(scene, collision, texLib, assets = null) {
     this.scene = scene;
     this.collision = collision;
     this.texLib = texLib;
+    this.assets = assets;
     this.group = new THREE.Group();
     scene.add(this.group);
 
@@ -18,8 +19,37 @@ export class WorldBuilder {
     this.flickerLights = [];
     this.beacons = [];
     this.worldLights = []; // Virtual lights — Game dynamically assigns closest 6 GPU PointLights!
+    this.chunkProps = []; // Distance-culled prop entries for smooth browser FPS
     this.campfire = null;
     this.zoneFloorMeshes = [];
+  }
+
+  _pbr(pbrName, fallbackTex, rx = 1, ry = 1, extras = {}) {
+    if (this.assets && this.assets.textures.has(pbrName)) {
+      return this.assets.makePBRMaterial(pbrName, rx, ry, extras);
+    }
+    return new THREE.MeshStandardMaterial({
+      map: this.texLib.get(fallbackTex, rx, ry),
+      roughness: extras.roughness ?? 0.9,
+      metalness: extras.metalness ?? 0.05,
+      color: extras.color ?? 0xffffff
+    });
+  }
+
+  _placeProp(key, x, y, z, targetHeight, rotY = 0, collideSize = null) {
+    if (!this.assets || !this.assets.hasModel(key)) return null;
+    const prop = this.assets.cloneProp(key, targetHeight, true);
+    if (!prop) return null;
+    const holder = new THREE.Group();
+    holder.position.set(x, y, z);
+    holder.rotation.y = rotY;
+    holder.add(prop);
+    this.group.add(holder);
+    this.chunkProps.push({ obj: holder, x, z, maxDist: targetHeight > 6 ? 185 : 95 });
+    if (collideSize) {
+      this.collision.addCenterBox(x, y + collideSize[1] * 0.5, z, collideSize[0], collideSize[1], collideSize[2], { blocksSight: collideSize[1] > 1.8 });
+    }
+    return holder;
   }
 
   _registerLight(x, y, z, color, intensity, distance = 22, opts = {}) {
@@ -80,31 +110,34 @@ export class WorldBuilder {
   }
 
   _addStreetlamp(x, z, lightColor = 0xffc878, intensity = 10, flicker = false) {
-    const poleMat = new THREE.MeshStandardMaterial({ color: 0x2a2e33, roughness: 0.7, metalness: 0.6 });
-    this._addMesh(new THREE.CylinderGeometry(0.08, 0.12, 6.2, 6), poleMat, x, 3.1, z);
-    this._addMesh(new THREE.BoxGeometry(1.1, 0.12, 0.18), poleMat, x + 0.45, 6.1, z);
-    const bulb = new THREE.Mesh(
-      new THREE.BoxGeometry(0.38, 0.14, 0.24),
-      new THREE.MeshBasicMaterial({ color: lightColor })
-    );
-    bulb.position.set(x + 0.85, 6.0, z);
-    this.group.add(bulb);
+    const glbLamp = this._placeProp('streetlight', x, 0, z, 6.4, 0, [0.4, 3.0, 0.4]);
+    if (!glbLamp) {
+      const poleMat = new THREE.MeshStandardMaterial({ color: 0x2a2e33, roughness: 0.7, metalness: 0.6 });
+      this._addMesh(new THREE.CylinderGeometry(0.08, 0.12, 6.2, 6), poleMat, x, 3.1, z);
+      this._addMesh(new THREE.BoxGeometry(1.1, 0.12, 0.18), poleMat, x + 0.45, 6.1, z);
+      const bulb = new THREE.Mesh(
+        new THREE.BoxGeometry(0.38, 0.14, 0.24),
+        new THREE.MeshBasicMaterial({ color: lightColor })
+      );
+      bulb.position.set(x + 0.85, 6.0, z);
+      this.group.add(bulb);
+    }
 
-    // Soft additive ground pool so every lamp glows brightly even with pooled GPU lights
+    // Soft ground light pool
     const pool = new THREE.Mesh(
       new THREE.CircleGeometry(5.2, 16),
       new THREE.MeshBasicMaterial({
         color: lightColor,
         transparent: true,
-        opacity: 0.12,
+        opacity: 0.11,
         depthWrite: false
       })
     );
     pool.rotation.x = -Math.PI / 2;
-    pool.position.set(x + 0.85, 0.06, z);
+    pool.position.set(x + 0.6, 0.06, z);
     this.group.add(pool);
 
-    this._registerLight(x + 0.85, 5.7, z, lightColor, intensity, 22, { flicker });
+    this._registerLight(x + 0.6, 5.7, z, lightColor, intensity, 22, { flicker });
   }
 
   _addCar(x, z, rotY = 0, color = 0x5c3632, isBus = false) {
@@ -171,7 +204,11 @@ export class WorldBuilder {
   }
 
   _addTree(x, z, scale = 1.0, isPine = null) {
-    const usePine = isPine !== null ? isPine : (Math.abs(Math.sin(x * 1.7 + z * 0.9)) > 0.42);
+    const usePine = isPine !== null ? isPine : (Math.abs(Math.sin(x * 1.7 + z * 0.9)) > 0.35);
+    const key = usePine ? (Math.sin(x + z) > 0 ? 'pine1' : 'pine2') : 'dead_tree';
+    const glb = this._placeProp(key, x, 0, z, (usePine ? 8.6 : 6.4) * scale, x * 1.3 + z, [0.65 * scale, 2.8, 0.65 * scale]);
+    if (glb) return;
+
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3b2f24, roughness: 0.96 });
     if (usePine) {
       // Tall layered conifer pine matching ref3 & ref4
@@ -212,6 +249,7 @@ export class WorldBuilder {
   }
 
   _addShrubCluster(x, z, scale = 1.0) {
+    if (this._placeProp('bush1', x, 0, z, 1.35 * scale, x + z, null)) return;
     const m1 = new THREE.MeshStandardMaterial({ color: 0x354d2b, roughness: 0.95 });
     const m2 = new THREE.MeshStandardMaterial({ color: 0x4c6835, roughness: 0.95 });
     for (let i = 0; i < 3; i++) {
@@ -274,19 +312,32 @@ export class WorldBuilder {
   }
 
   _addLoot(id, label, kind, x, z, lootItems) {
-    const { group, glow } = createLootCrateMesh(this.texLib, kind);
-    group.position.set(x, 0, z);
+    let group;
+    let glow;
+    const phKey = kind === 'military' ? 'ph_crate_mil' : kind === 'medical' ? 'firstaid' : null;
+    const model = phKey && this.assets?.hasModel(phKey)
+      ? this.assets.cloneProp(phKey, kind === 'medical' ? 0.52 : 0.78, true)
+      : null;
+
+    if (model) {
+      group = new THREE.Group();
+      group.position.set(x, 0, z);
+      group.add(model);
+      glow = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.11, 0),
+        new THREE.MeshBasicMaterial({ color: kind === 'medical' ? 0xff5a4f : 0xa3d96c, transparent: true, opacity: 0.9 })
+      );
+      glow.position.y = (kind === 'medical' ? 0.52 : 0.78) + 0.32;
+      group.add(glow);
+    } else {
+      const made = createLootCrateMesh(this.texLib, kind);
+      group = made.group;
+      glow = made.glow;
+      group.position.set(x, 0, z);
+    }
     this.group.add(group);
     const it = new Interactable({
-      id,
-      type: 'loot',
-      label,
-      x,
-      z,
-      radius: 2.8,
-      loot: lootItems,
-      mesh: group,
-      glowMesh: glow
+      id, type: 'loot', label, x, z, radius: 2.8, loot: lootItems, mesh: group, glowMesh: glow
     });
     this.interactables.push(it);
     return it;
@@ -294,21 +345,33 @@ export class WorldBuilder {
 
   _addWeaponPickup(id, label, weaponId, ammo, x, z, color = 0xffcb6b) {
     const g = new THREE.Group();
-    g.position.set(x, 0.72, z);
-    const ped = new THREE.Mesh(
-      new THREE.BoxGeometry(1.2, 0.68, 0.8),
-      new THREE.MeshStandardMaterial({ map: this.texLib.get('rustMetal'), roughness: 0.7 })
-    );
-    ped.position.set(x, 0.34, z);
-    ped.castShadow = true;
-    ped.receiveShadow = true;
-    this.group.add(ped);
+    g.position.set(x, 0.78, z);
+    const crate = this._placeProp('ph_crate_mil', x, 0, z, 0.68, 0.3, null);
+    if (!crate) {
+      const ped = new THREE.Mesh(
+        new THREE.BoxGeometry(1.2, 0.68, 0.8),
+        this._pbr('rust', 'rustMetal', 1, 1, { roughness: 0.7, metalness: 0.4 })
+      );
+      ped.position.set(x, 0.34, z);
+      ped.castShadow = true;
+      ped.receiveShadow = true;
+      this.group.add(ped);
+    }
 
-    const gun = new THREE.Mesh(
-      new THREE.BoxGeometry(weaponId === 'pistol' ? 0.42 : 0.92, 0.16, 0.18),
-      new THREE.MeshStandardMaterial({ color: 0x2a2f36, roughness: 0.35, metalness: 0.85 })
-    );
-    g.add(gun);
+    const wKey = weaponId === 'pistol' ? 'w_pistol' : weaponId === 'shotgun' ? 'w_shotgun' : 'w_rifle';
+    const wModel = this.assets?.hasModel(wKey)
+      ? this.assets.cloneProp(wKey, weaponId === 'pistol' ? 0.36 : 0.45, true)
+      : null;
+    if (wModel) {
+      wModel.rotation.y = Math.PI * 0.25;
+      g.add(wModel);
+    } else {
+      const gun = new THREE.Mesh(
+        new THREE.BoxGeometry(weaponId === 'pistol' ? 0.42 : 0.92, 0.16, 0.18),
+        new THREE.MeshStandardMaterial({ color: 0x2a2f36, roughness: 0.35, metalness: 0.85 })
+      );
+      g.add(gun);
+    }
     const glow = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.14, 0),
       new THREE.MeshBasicMaterial({ color })
@@ -318,16 +381,7 @@ export class WorldBuilder {
     this.group.add(g);
 
     const it = new Interactable({
-      id,
-      type: 'weapon',
-      label,
-      weaponId,
-      weaponAmmo: ammo,
-      x,
-      z,
-      radius: 2.9,
-      mesh: g,
-      glowMesh: glow
+      id, type: 'weapon', label, weaponId, weaponAmmo: ammo, x, z, radius: 2.9, mesh: g, glowMesh: glow
     });
     this.interactables.push(it);
     return it;
@@ -441,9 +495,12 @@ export class WorldBuilder {
       });
     }
 
-    // Build all 8 interconnected zones
+    // Build all 11 interconnected zones
     this._buildRoads();
     this._buildHospital();
+    this._buildShoppingDistrict();
+    this._buildParkingArea();
+    this._buildPoliceStation();
     this._buildCityStreets(rand);
     this._buildRadioOutpost();
     this._buildShelter();
@@ -452,8 +509,12 @@ export class WorldBuilder {
     this._buildCheckpoint();
     this._buildSector9();
 
-    // Populate initial zombies across the world
+    // Populate initial zombies & attach real rigged GLB models!
     this._spawnWorldZombies();
+    if (this.assets) {
+      this.zombies.forEach((z) => z.attachGLTFModel(this.assets));
+      this.npcs.forEach((n) => n.attachGLTFModel(this.assets));
+    }
 
     return {
       interactables: this.interactables,
@@ -462,22 +523,28 @@ export class WorldBuilder {
       flickerLights: this.flickerLights,
       beacons: this.beacons,
       worldLights: this.worldLights,
+      chunkProps: this.chunkProps,
       campfire: this.campfire
     };
   }
 
   _buildRoads() {
-    const roadNS = new THREE.MeshStandardMaterial({ map: this.texLib.get('roadStripe', 1, 10), roughness: 0.92 });
+    const roadNS = this._pbr('asphalt', 'roadStripe', 2, 16, { roughness: 0.44, metalness: 0.1 });
     const ewTex = this.texLib.get('roadStripe', 1, 8).clone();
     ewTex.needsUpdate = true;
     ewTex.center.set(0.5, 0.5);
     ewTex.rotation = Math.PI / 2;
-    const roadEW = new THREE.MeshStandardMaterial({ map: ewTex, roughness: 0.92 });
-    const asphalt = new THREE.MeshStandardMaterial({ map: this.texLib.get('asphalt', 4, 4), roughness: 0.92 });
-    const sidewalk = new THREE.MeshStandardMaterial({ map: this.texLib.get('concrete', 4, 1), roughness: 0.95 });
+    const roadEW = new THREE.MeshStandardMaterial({ map: ewTex, roughness: 0.52, metalness: 0.08 });
+    const asphalt = this._pbr('asphalt', 'asphalt', 4, 4, { roughness: 0.46, metalness: 0.08 });
+    const sidewalk = this._pbr('concrete', 'concrete', 4, 1, { roughness: 0.88 });
 
     // Main N-S Avenue (x = 0)
     this._addFloor(0, 12, 16, 130, roadNS, 0.03);
+    // Crisp faded yellow center stripes over real Poly Haven asphalt
+    const stripeMat = new THREE.MeshBasicMaterial({ color: 0xc8a446, transparent: true, opacity: 0.55 });
+    for (let z = -42; z <= 68; z += 8) {
+      this._addFloor(0, z, 0.24, 3.8, stripeMat, 0.045);
+    }
     this._addFloor(-9.5, 12, 3, 130, sidewalk, 0.05);
     this._addFloor(9.5, 12, 3, 130, sidewalk, 0.05);
 
@@ -486,19 +553,16 @@ export class WorldBuilder {
 
     // Hospital North-South Connector up to Tunnel & Radio Outpost (x = -42, z = -24..62)
     this._addFloor(-42, 19, 11, 86, asphalt, 0.026);
-    // Connector spur into Radio Outpost east gate
     this._addFloor(-50, -6, 14, 9, asphalt, 0.026);
-    // Hospital East Drive (z = 58, x = -48..0)
-    this._addFloor(-24, 58, 52, 9, asphalt, 0.025);
-
-    // North approach road between Checkpoint/Lab & Sector 9 (z = -64, x = -28..38)
+    // Hospital East Drive (z = 58, x = -48..48 connecting Hospital, Avenue & Police Station)
+    this._addFloor(0, 58, 96, 9, asphalt, 0.025);
     this._addFloor(6, -64, 68, 11, asphalt, 0.026);
   }
 
   _buildHospital() {
-    // Damp glossy linoleum tiles + broken acoustic drop ceiling matching ref2.jpg!
-    const floorMat = new THREE.MeshStandardMaterial({ map: this.texLib.get('hospitalTile', 6, 6), roughness: 0.34, metalness: 0.14 });
-    const wallMat = new THREE.MeshStandardMaterial({ map: this.texLib.get('hospitalWall', 2, 1), roughness: 0.8 });
+    // Real Poly Haven PBR damp cracked tile floor & damaged plaster walls!
+    const floorMat = this._pbr('tile', 'hospitalTile', 6, 6, { roughness: 0.32, metalness: 0.14 });
+    const wallMat = this._pbr('plaster', 'hospitalWall', 2, 1, { roughness: 0.82, color: 0x99aba9 });
     const ceilMat = new THREE.MeshStandardMaterial({ map: this.texLib.get('hospitalCeiling', 5, 5), roughness: 0.92 });
     const doorMat = new THREE.MeshStandardMaterial({ map: this.texLib.get('doorHospital'), roughness: 0.52, metalness: 0.25 });
 
@@ -537,7 +601,7 @@ export class WorldBuilder {
     this._addWall(-54.5, 60, 12, 5.5, 0.55, wallMat);
     // Open doorway between x = -63.5 and -60.5
 
-    // Hospital beds / gurneys
+    // Real GLB Hospital Beds (fallback to procedural frame)
     const frameMat = new THREE.MeshStandardMaterial({ color: 0x8e9996, roughness: 0.4, metalness: 0.55 });
     const sheetMat = new THREE.MeshStandardMaterial({ color: 0xaab5b0, roughness: 0.92 });
     const bloodSheet = new THREE.MeshStandardMaterial({ color: 0x6f3936, roughness: 0.95 });
@@ -545,20 +609,24 @@ export class WorldBuilder {
       [-70, 68, 0], [-54, 68, 0], [-70, 52, Math.PI * 0.12]
     ];
     bedCoords.forEach(([bx, bz, rot], idx) => {
-      const bed = new THREE.Group();
-      bed.position.set(bx, 0, bz);
-      bed.rotation.y = rot;
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.42, 2.2), frameMat);
-      frame.position.y = 0.5;
-      frame.castShadow = true;
-      const mattress = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.2, 2.08), idx === 2 ? bloodSheet : sheetMat);
-      mattress.position.y = 0.78;
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.48, 0.08), frameMat);
-      rail.position.set(0, 0.85, -1.08);
-      bed.add(frame, mattress, rail);
-      this.group.add(bed);
-      this.collision.addCenterBox(bx, 0.5, bz, 1.2, 1.0, 2.2, { blocksSight: false });
+      const realBed = this._placeProp('bed', bx, 0, bz, 0.92, rot, [1.2, 1.0, 2.2]);
+      if (!realBed) {
+        const bed = new THREE.Group();
+        bed.position.set(bx, 0, bz);
+        bed.rotation.y = rot;
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.42, 2.2), frameMat);
+        frame.position.y = 0.5; frame.castShadow = true;
+        const mattress = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.2, 2.08), idx === 2 ? bloodSheet : sheetMat);
+        mattress.position.y = 0.78;
+        bed.add(frame, mattress);
+        this.group.add(bed);
+        this.collision.addCenterBox(bx, 0.5, bz, 1.2, 1.0, 2.2, { blocksSight: false });
+      }
     });
+    // Real Poly Haven photorealistic rolling tool/medical cart + chairs + trashbag!
+    this._placeProp('ph_tool_cart', -59.2, 0, 62.2, 0.96, 0.3, null);
+    this._placeProp('chair', -64.8, 0, 68.5, 0.92, -0.6, null);
+    this._placeProp('ph_trashbag', -73, 0, 62, 0.62, 0.8, null);
 
     // Environmental Storytelling Props (matching ref2.jpg!)
     // Abandoned wheelchair near exit doors
@@ -575,20 +643,7 @@ export class WorldBuilder {
     wc.add(seat, back, wL, wR);
     this.group.add(wc);
 
-    // Stainless rolling medical cart near Ward 3B doorway
-    const cart = new THREE.Group();
-    cart.position.set(-59.2, 0, 62.2);
-    cart.rotation.y = 0.3;
-    const tray1 = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.05, 0.5), frameMat); tray1.position.y = 0.92;
-    const tray2 = tray1.clone(); tray2.position.y = 0.38;
-    for (const lx of [-0.36, 0.36]) for (const lz of [-0.2, 0.2]) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.95, 6), frameMat);
-      leg.position.set(lx, 0.47, lz);
-      cart.add(leg);
-    }
-    cart.add(tray1, tray2);
-    this.group.add(cart);
-
+    // Duplicate procedural cart removed — replaced cleanly by Poly Haven tool_cart above!
     // Tipped vending/water cooler cabinet in hallway
     const tipped = this._addMesh(new THREE.BoxGeometry(0.68, 1.5, 0.72), new THREE.MeshStandardMaterial({ color: 0x62706f, roughness: 0.65 }), -66.5, 0.36, 56.8, { rz: Math.PI / 2 - 0.08, ry: 0.22 });
     tipped.castShadow = true;
@@ -659,22 +714,26 @@ export class WorldBuilder {
   }
 
   _buildCityStreets(rand) {
-    const facadeMat = new THREE.MeshStandardMaterial({ map: this.texLib.get('windowFacade', 2, 2), roughness: 0.88 });
-    const brickMat = new THREE.MeshStandardMaterial({ map: this.texLib.get('brick', 3, 2), roughness: 0.9 });
-    const brickDarkMat = new THREE.MeshStandardMaterial({ map: this.texLib.get('brickDark', 2, 2), roughness: 0.92 });
-    const roofMat = new THREE.MeshStandardMaterial({ map: this.texLib.get('concreteDark', 2, 2), roughness: 0.95 });
+    const facadeMat = new THREE.MeshStandardMaterial({ map: this.texLib.get('windowFacade', 2, 2), roughness: 0.86 });
+    const brickMat = this._pbr('brick', 'brick', 3, 2, { roughness: 0.9 });
+    const brickDarkMat = this._pbr('brick', 'brickDark', 2, 2, { roughness: 0.92, color: 0x7c7874 });
+    const roofMat = this._pbr('concrete', 'concreteDark', 2, 2, { roughness: 0.95 });
+
+    // Real 3D Quaternius City Buildings accenting major intersections!
+    this._placeProp('building1', -23, 0, 1, 16, Math.PI * 0.5, [15, 16, 15]);
+    this._placeProp('building3', 23, 0, -1, 15, -Math.PI * 0.5, [14, 15, 14]);
+    this._placeProp('ph_covered_car', -3.6, 0, 28, 1.5, 0.25, [2.1, 1.5, 4.2]);
+    this._placeProp('trashcan', -10.2, 0, 34, 1.05, 0, null);
+    this._placeProp('ph_trashbag', 10.6, 0, 28, 0.65, 1.2, null);
+    this._placeProp('sign_stop', -9.2, 0, 12, 2.65, 0, null);
+    this._placeProp('ph_barrel', 10.5, 0, 4, 0.92, 0, null);
+    this._placeProp('gascan', -10.4, 0, 42, 0.48, 0.5, null);
 
     // Ruined multi-story city buildings framing the streets
     const buildings = [
-      // x, z, w, h, d, mat
-      [-23, 39, 18, 13, 18, facadeMat],
-      [23, 41, 18, 16, 18, brickMat],
-      [-23, 1, 18, 14, 16, brickDarkMat],
-      [23, -1, 18, 11, 16, facadeMat],
       [-23, 72, 20, 11, 14, brickMat],
       [23, 73, 20, 15, 16, facadeMat],
       [-70, 32, 16, 12, 14, brickDarkMat],
-      [76, 60, 18, 14, 18, brickDarkMat],
       [-86, 60, 14, 16, 22, facadeMat],
       [88, 6, 14, 11, 18, brickMat]
     ];
@@ -851,12 +910,18 @@ export class WorldBuilder {
     this._addWall(44, 2, 4.2, 5.2, 4.2, woodMat);
     this._registerLight(44, 6.2, 4, 0xffcb78, 13, 26);
 
-    // Campfire barrel in courtyard center (58, 18)
-    const barrel = this._addMesh(
+    // Real Poly Haven photorealistic burn barrel stove for campfire!
+    const realStove = this._placeProp('ph_barrel_stove', 58, 0, 18, 1.05, 0, null);
+    const barrel = realStove || this._addMesh(
       new THREE.CylinderGeometry(0.55, 0.55, 1.0, 10),
-      new THREE.MeshStandardMaterial({ map: this.texLib.get('rustMetal'), roughness: 0.8 }),
+      this._pbr('rust', 'rustMetal', 1, 1, { roughness: 0.8 }),
       58, 0.5, 18
     );
+    const realBonfire = this._placeProp('bonfire', 58, 0.95, 18, 0.65, 0, null);
+    this._placeProp('tent', 74, 0, 28, 2.9, -Math.PI * 0.72, [4.2, 2.5, 4.2]);
+    this._placeProp('tent', 56, 0, 30, 2.9, Math.PI, [4.2, 2.5, 4.2]);
+    this._placeProp('waterbottle', 66.2, 1.02, 9.7, 0.3, 0, null);
+    this._placeProp('gascan', 66.8, 0, 10.6, 0.48, 0.8, null);
     const flame = new THREE.Mesh(
       new THREE.ConeGeometry(0.42, 0.95, 7),
       new THREE.MeshBasicMaterial({ color: 0xff8b2b })
@@ -896,10 +961,13 @@ export class WorldBuilder {
       glowMesh: benchGlow
     }));
 
-    // Glowing survivor camp tents spilling golden lantern light into cool mist (ref3.jpg!)
-    this._addSurvivorTent(74, 28, -Math.PI * 0.72, true);
-    this._addSurvivorTent(56, 30, Math.PI, true);
-    this._addSurvivorTent(74, 7, -Math.PI * 0.4, false);
+    // Real 3D Radio transceiver prop & camp tents (warm lantern glow!)
+    this._placeProp('radio', -56, 1.5, -8, 0.58, 0, null);
+    this._placeProp('propane', -52, 0, -10, 0.88, 0.4, null);
+    this._placeProp('gascan', -59.5, 0, -9.5, 0.48, 1.2, null);
+    this._addSurvivorTent(74, 7, -Math.PI * 0.4, true);
+    this._registerLight(71, 2.2, 26, 0xffb854, 15, 22);
+    this._registerLight(56, 2.2, 26.5, 0xffb854, 14, 22);
     this._addLoot('shelter_med', 'Mercy Medical Chest', 'medical', 74, 21, [
       { id: 'medkit', qty: 1 },
       { id: 'bandage', qty: 2 },
@@ -959,8 +1027,9 @@ export class WorldBuilder {
   }
 
   _buildTunnel() {
-    const tWall = new THREE.MeshStandardMaterial({ map: this.texLib.get('tunnelWall', 4, 1), roughness: 0.92 });
-    const tFloor = new THREE.MeshStandardMaterial({ map: this.texLib.get('concreteDark', 2, 8), roughness: 0.92 });
+    // Real Poly Haven damaged concrete Subway Tunnel!
+    const tWall = this._pbr('tunnel', 'tunnelWall', 4, 1, { roughness: 0.92 });
+    const tFloor = this._pbr('concrete', 'concreteDark', 2, 8, { roughness: 0.58, metalness: 0.08 });
 
     // Underground subway/service tunnel x: -42..-30, z: -62..-24
     this._addFloor(-36, -43, 12, 38, tFloor, 0.03);
@@ -1061,13 +1130,87 @@ export class WorldBuilder {
     ]);
   }
 
+  _buildShoppingDistrict() {
+    // Shopping District plaza between Hospital & Dead City Centre (x -36..-12, z 32..54)
+    const plazaFloor = this._pbr('concrete', 'concrete', 5, 5, { roughness: 0.85 });
+    const shopWall = this._pbr('brick', 'brick', 2, 1, { roughness: 0.9 });
+    this._addFloor(-24, 42, 22, 20, plazaFloor, 0.035);
+    this._placeProp('building2', -28, 0, 38, 12.5, Math.PI / 2, [10, 12, 10]);
+    this._addWall(-24, 49, 10, 4.2, 0.6, shopWall);
+    this._addMesh(new THREE.BoxGeometry(10.5, 0.25, 3.2), new THREE.MeshStandardMaterial({ color: 0x7c342b, roughness: 0.8 }), -24, 3.6, 47.2);
+    this._placeProp('trashcan', -18, 0, 48, 1.05, 0.4, null);
+    this._placeProp('ph_trashbag', -19.5, 0, 48.2, 0.62, 1.1, null);
+    this._placeProp('bookshelf', -25, 0, 48.3, 1.9, 0, null);
+    this._addLoot('shop_supply_1', 'Storefront Supply Box', 'supply', -21, 46.5, [
+      { id: 'canned_food', qty: 2 },
+      { id: 'water_bottle', qty: 1 },
+      { id: 'cloth', qty: 3 }
+    ]);
+  }
+
+  _buildParkingArea() {
+    // Parking Area east of Dead City Centre (x 12..36, z 30..54)
+    const lotFloor = this._pbr('asphalt', 'asphalt', 6, 6, { roughness: 0.48, metalness: 0.1 });
+    this._addFloor(24, 42, 24, 24, lotFloor, 0.032);
+    // Parking bay markings
+    const lineMat = new THREE.MeshBasicMaterial({ color: 0xc2b688, transparent: true, opacity: 0.45 });
+    for (let z = 34; z <= 50; z += 5.2) {
+      this._addFloor(19, z, 0.22, 4.2, lineMat, 0.045);
+      this._addFloor(29, z, 0.22, 4.2, lineMat, 0.045);
+    }
+    this._placeProp('ph_covered_car', 19, 0, 38, 1.55, 0.1, [2.1, 1.5, 4.2]);
+    this._addCar(29, 44, -0.14, 0x5c3632, false);
+    this._placeProp('ph_barrel', 32, 0, 35, 0.92, 0, [0.7, 1.0, 0.7]);
+    this._placeProp('ph_trashbag', 15.5, 0, 49, 0.65, 0.8, null);
+    this._placeProp('sign_stop', 12.5, 0, 52, 2.6, Math.PI * 0.5, null);
+    this._addLoot('parking_trunk', 'Abandoned Trunk Crate', 'military', 22, 36, [
+      { id: 'ammo_9mm', qty: 12 },
+      { id: 'scrap_metal', qty: 4 },
+      { id: 'gunpowder', qty: 3 }
+    ]);
+  }
+
+  _buildPoliceStation() {
+    // Fortified Police Precinct (x 44..74, z 50..76)
+    const floorMat = this._pbr('tile', 'concreteDark', 5, 5, { roughness: 0.45 });
+    const wallMat = this._pbr('plaster', 'concrete', 3, 1, { roughness: 0.82, color: 0x9aa9b8 });
+    this._addFloor(59, 63, 30, 26, floorMat, 0.04);
+    this.collision.addIndoorZone(44, 50, 74, 76, 'Police Station');
+    this._addMesh(new THREE.BoxGeometry(30.6, 0.45, 26.6), this._pbr('concrete', 'concreteDark', 4, 4), 59, 6.0, 63, { castShadow: false });
+
+    // Exterior walls with wide West entrance (z: 59..65)
+    this._addWall(59, 50, 30, 6.0, 0.8, wallMat);
+    this._addWall(59, 76, 30, 6.0, 0.8, wallMat);
+    this._addWall(74, 63, 0.8, 6.0, 26, wallMat);
+    this._addWall(44, 54.5, 0.8, 6.0, 9, wallMat);
+    this._addWall(44, 70.5, 0.8, 6.0, 11, wallMat);
+
+    // Blue police precinct sign & emergency light
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.55, 4.4), new THREE.MeshBasicMaterial({ color: 0x3b82f6 }));
+    sign.position.set(43.4, 4.4, 62);
+    this.group.add(sign);
+    this._registerLight(49, 4.5, 62, 0x6ea8ff, 14, 22);
+
+    // Props & cell bars
+    this._placeProp('chair', 54, 0, 56, 0.92, 0.4, null);
+    this._placeProp('bookshelf', 68, 0, 52, 2.0, 0, [1.6, 2.0, 0.6]);
+    this._placeProp('ph_barrel', 71, 0, 72, 0.92, 0, null);
+    this._addWall(64, 67, 0.2, 3.8, 8.0, this._pbr('rust', 'rustMetal'), { blocksSight: false });
+    this._addLoot('police_armory', 'Precinct Armory Case', 'military', 70, 60, [
+      { id: 'ammo_shell', qty: 10 },
+      { id: 'ammo_9mm', qty: 24 },
+      { id: 'medkit', qty: 1 },
+      { id: 'repair_kit', qty: 1 }
+    ]);
+  }
+
   _buildCheckpoint() {
-    const tWallMat = new THREE.MeshStandardMaterial({ map: this.texLib.get('concrete', 2, 1), roughness: 0.92 });
+    const tWallMat = this._pbr('concrete', 'concrete', 2, 1, { roughness: 0.9 });
     const hazardMat = new THREE.MeshStandardMaterial({ map: this.texLib.get('hazard', 3, 1), roughness: 0.65 });
-    const metalMat = new THREE.MeshStandardMaterial({ map: this.texLib.get('rustMetal'), roughness: 0.6, metalness: 0.6 });
+    const metalMat = this._pbr('rust', 'rustMetal', 1, 1, { roughness: 0.6, metalness: 0.6 });
 
     // Concrete checkpoint pad
-    this._addFloor(0, -37, 42, 24, new THREE.MeshStandardMaterial({ map: this.texLib.get('concreteDark', 4, 2), roughness: 0.92 }), 0.036);
+    this._addFloor(0, -37, 42, 24, this._pbr('concrete', 'concreteDark', 4, 2), 0.036);
 
     // Concrete T-walls flanking avenue
     this._addWall(-14, -27, 12, 3.2, 1.2, tWallMat);
@@ -1075,13 +1218,16 @@ export class WorldBuilder {
     this._addWall(-18, -46, 18, 3.6, 1.2, tWallMat);
     this._addWall(18, -46, 18, 3.6, 1.2, tWallMat);
 
-    // Blast gate (opens when unlocked or forced during Mission 6)
+    // Blast gate
     this._addDoor('checkpoint_gate', 'Quarantine Blast Gate', 0, -46, 17.2, 4.4, 0.9, hazardMat, {
       locked: false
     });
 
-    // Armored military truck
-    this._addCar(-10, -38, 0.3, 0x454d3b, false);
+    // Real 3D Armored Military Tank!
+    const realTank = this._placeProp('tank', -10, 0, -38, 2.8, 0.3, [3.6, 2.6, 6.2]);
+    if (!realTank) this._addCar(-10, -38, 0.3, 0x454d3b, false);
+    this._placeProp('ph_barrel', 15, 0, -30, 0.92, 0, [0.7, 1.0, 0.7]);
+    this._placeProp('propane', -15, 0, -30, 0.85, 0.5, null);
 
     // Floodlight poles
     this._addStreetlamp(-11, -30, 0xdfe9ff, 14, false);
@@ -1172,8 +1318,12 @@ export class WorldBuilder {
 
   _spawnWorldZombies() {
     const spawns = [
-      // Dead City Streets
+      // Dead City Streets, Shopping District, Parking Area, Police Station
       ['normal', -22, 58],
+      ['normal', -24, 44],
+      ['runner', 24, 40],
+      ['normal', 52, 62],
+      ['normal', 62, 66],
       ['normal', -8, 48],
       ['normal', 5, 40],
       ['normal', -6, 26],

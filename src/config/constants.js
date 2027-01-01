@@ -49,6 +49,7 @@ export const DEFAULT_SETTINGS = {
   musicVolume: 0.5,
   sfxVolume: 0.85,
   mouseSensitivity: 1.0,
+  cameraDistance: 3.6,
   invertY: false,
   autoSave: true,
   showFps: false,
@@ -60,7 +61,10 @@ export const INVENTORY_SIZE = 20;
 
 export const ZONES = [
   { id: 'hospital', name: 'St. Jude Hospital', xMin: -84, xMax: -36, zMin: 34, zMax: 84, color: '#2b4a4e' },
-  { id: 'city', name: 'Dead City Streets', xMin: -36, xMax: 36, zMin: -22, zMax: 76, color: '#2c3036' },
+  { id: 'shopping', name: 'Shopping District', xMin: -36, xMax: -10, zMin: 30, zMax: 56, color: '#45384a' },
+  { id: 'parking', name: 'Parking Area', xMin: 10, xMax: 38, zMin: 28, zMax: 56, color: '#33363b' },
+  { id: 'police', name: 'Police Station', xMin: 40, xMax: 82, zMin: 46, zMax: 82, color: '#2b3a54' },
+  { id: 'city', name: 'Dead City Centre', xMin: -36, xMax: 36, zMin: -22, zMax: 76, color: '#2c3036' },
   { id: 'radio', name: 'Radio Outpost', xMin: -84, xMax: -38, zMin: -26, zMax: 16, color: '#4a3d2b' },
   { id: 'shelter', name: 'Mercy Haven Shelter', xMin: 36, xMax: 86, zMin: -8, zMax: 44, color: '#3b4a30' },
   { id: 'tunnel', name: 'Subway Tunnel', xMin: -54, xMax: -20, zMin: -66, zMax: -22, color: '#20242c' },
